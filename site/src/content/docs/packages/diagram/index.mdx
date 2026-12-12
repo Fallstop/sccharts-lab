@@ -1,6 +1,6 @@
 ---
 title: "Diagram"
-description: "@sccharts-lab/diagram: draw a chart as SVG in KIELER's notation, in Node or the browser, and highlight a running simulation in it."
+description: "@sccharts-lab/diagram: render SCCharts as KIELER-style SVG in Node or the browser, and highlight live simulations."
 ---
 
 import { Aside } from '@astrojs/starlight/components'
@@ -17,38 +17,34 @@ import oven from '~components/packages/samples/oven.sctx?raw'
 
 <PackageFacts name="diagram" />
 
-The diagram package draws a chart the way KIELER does: the same notation, the same layout algorithm
-(ELK, through [elkjs](https://github.com/kieler/elkjs)), the same labels and line breaks. The result is
-plain SVG markup in which every state, region and transition carries its id, so a simulation is shown by
-switching CSS classes, without drawing anything again. Every diagram on this site is drawn by it.
+Draws SCCharts in KIELER's notation using ELK ([elkjs](https://github.com/kieler/elkjs)). Outputs plain
+SVG with element ids on every state, region and transition, so simulation state updates via CSS classes
+without re-rendering. Every diagram on this site uses this package.
 
 <Install packages="@sccharts-lab/engine @sccharts-lab/diagram" />
 
-It draws what the [engine](/packages/engine/) parses, so you need both.
+Requires [`@sccharts-lab/engine`](/packages/engine/) to parse the chart.
 
 ## Draw a chart
 
-`chartToSvg(chart, options?)` takes a chart from `compile()` or `parse()` and resolves to SVG markup.
-
-On a web page, load the two stylesheets once and put the markup into an element:
+`chartToSvg(chart, options?)` accepts a chart from `compile()` or `parse()` and returns SVG markup. On a
+web page, import both stylesheets once and inject the SVG:
 
 <Sample file="diagram/page.ts" region="draw" />
 
 <Drawn code={turnstile} label="the result" caption="The turnstile, drawn by `chartToSvg()`." />
 
-The markup has no colours or fonts of its own. They come from `diagram.css` and `fonts.css`, so one
-drawing follows your page's theme. A file that has to stand alone needs them inside it: pass the CSS
-as `stylesheet`, as this Node script does.
+Colours and fonts live in `diagram.css` and `fonts.css` rather than inline styles, so diagrams follow your
+page theme. For standalone SVG files, embed them via `stylesheet`:
 
 <Sample file="quick-start/draw.mjs" />
 
-Pass `program` whenever you have it. It is the parsed file the chart came from, and gives the diagram
-what lies outside the chart itself: the other charts it refers to, and the file's pragmas.
+Pass `program` when available so the diagram can resolve sibling charts and file pragmas.
 
 ### A chart with errors
 
-`compile()` gives a `chart` whenever the text can be parsed, also when it does not compile. Draw it, and
-mark the elements its diagnostics name with the class `is-error`:
+Whenever source text parses, `compile()` still returns `chart`, letting you draw broken charts and mark
+diagnostic targets with `is-error`:
 
 <Sample file="diagram/errors.ts" />
 
@@ -56,20 +52,17 @@ mark the elements its diagnostics name with the class `is-error`:
 
 ## Lay out once, render often
 
-`chartToSvg()` is two steps, and you can take them apart. `layoutChart()` decides where everything goes.
-It runs ELK and takes most of the time. `renderSvg()` turns a layout into markup. It is fast and has no
-dependencies.
+`chartToSvg()` splits into `layoutChart()` (runs ELK, produces plain JSON) and `renderSvg()` (fast, zero
+dependencies):
 
 <Sample file="diagram/two-steps.mjs" output />
 
-The layout is plain JSON. Compute it on a server or at build time, store it, and render it in the browser
-with only `@sccharts-lab/diagram/render`, which never loads ELK. Or render on the server too, as this
-site does: its pages ship finished SVG.
+Compute layouts at build time or on a server, then render in the browser via `@sccharts-lab/diagram/render`
+without loading ELK, or ship finished SVG directly.
 
 ## Highlight a simulation
 
-`tickClasses(tick)` turns a tick of the engine's simulation into CSS classes by element id, and
-`applyClasses(root, classes)` sets them on a drawn diagram:
+`tickClasses(tick)` maps a tick to CSS classes by element id; `applyClasses(root, classes)` applies them:
 
 <Sample file="diagram/page.ts" region="highlight" />
 
@@ -77,17 +70,15 @@ site does: its pages ship finished SVG.
 
 <Sample file="diagram/highlight.mjs" output />
 
-| Class | Set on | Meaning |
+| Class | Target | Meaning |
 | --- | --- | --- |
-| `is-active` | states | The chart is in this state after the tick. |
+| `is-active` | states | Active after the tick. |
 | `is-entered` | states | Entered in this tick. |
 | `is-exited` | states | Left in this tick. |
 | `is-taken` | transitions | Fired in this tick. |
-| `is-focus` | anything | Yours to set: the element under the cursor, or the one a text selection is in. |
-| `is-error` | anything | Yours to set: named by a diagnostic. |
-| `is-dimmed` | anything | Yours to set: less important just now. |
-
-Each class on its own, on the state `Off` and its transition to `On`:
+| `is-focus` | any | Hover or cursor focus (set by caller). |
+| `is-error` | any | Named by a diagnostic (set by caller). |
+| `is-dimmed` | any | De-emphasised (set by caller). |
 
 <DiagramGrid
 	code={lamp}
@@ -105,30 +96,24 @@ Each class on its own, on the state `Off` and its transition to `On`:
 	]}
 />
 
-`diagram.css` styles all seven. No highlight relies on colour alone, and none dashes a transition, because
-in KIELER's notation a dashed transition is an immediate one. Animations stop when the reader asks for
-reduced motion.
-
-`applyClasses()` removes the seven classes from every element before it adds the new ones, so calling it
-with each tick is all a simulation view needs. To render the highlight into the markup itself, on a
-server, pass the same map to `renderSvg()` as `classes`.
+`diagram.css` styles all seven without relying on colour alone, never dashes transitions (reserved for
+immediate transitions), and respects reduced motion. `applyClasses()` clears all seven before applying the
+new map; for server-rendered highlights, pass the map to `renderSvg()` as `classes`.
 
 ## Link the diagram and the text
 
-A layout remembers where each element was written. `elementsAt()` goes from a place in the source to the
-elements drawn for it, the innermost first; `spanOf()` goes from an element back to its text. An editor
-uses the first to follow the cursor and the second to jump from a click.
+`elementsAt()` maps a source offset to enclosing element ids (innermost first); `spanOf()` maps an element
+id back to its source span:
 
 <Sample file="diagram/link.mjs" output />
 
 ## Layout options
 
-`layoutChart()` and `chartToSvg()` take the options KIELER's diagram view offers. The annotations a chart
-carries (`@layout`, `@HVLayout`, `@VHLayout`, `@diagram`, `@hide`, `@collapse`) apply as they do in KIELER.
+`layoutChart()` and `chartToSvg()` support KIELER's diagram options and chart annotations (`@layout`,
+`@HVLayout`, `@VHLayout`, `@diagram`, `@hide`, `@collapse`).
 
-`direction` sets how states flow. `'HV'`, KIELER's default, goes left to right at the top level and
-turns with each level of nesting; `'VH'` starts downwards. `'right'` and `'down'` keep one direction at
-every level. The same chart, an oven whose `Cooking` state has two states of its own, in all four:
+`direction` controls flow: `'HV'` (default) alternates horizontal/vertical per nesting level, `'VH'` starts
+vertically, and `'right'`/`'down'` stay fixed:
 
 <DiagramGrid
 	code={oven}
@@ -141,7 +126,7 @@ every level. The same chart, an oven whose `Cooking` state has two states of its
 	]}
 />
 
-The switches for what is shown, each on the same chart:
+Visibility switches:
 
 <DiagramGrid
 	code={oven}
@@ -154,42 +139,32 @@ The switches for what is shown, each on the same chart:
 	]}
 />
 
-`references` says how a state that is an instance of another chart is drawn: `'collapsed'` (the default)
-as a closed box, `'expanded'` with the referenced chart inside. When that chart is in an imported file,
-give the diagram the imported files' charts as `charts`. The compile result has them:
+`references` renders referenced chart instances `'collapsed'` (default) or `'expanded'`. Pass imported
+charts via `charts`:
 
 <Sample file="diagram/references.mjs" output />
 
 <Drawn code={panel} files={{ 'blinker.sctx': blinker }} layout={{ references: 'expanded' }} label="references: 'expanded'" caption="`Run` is an instance of `Blinker`, drawn with `Blinker` inside. Its states have ids such as `Panel.Run/Blinker.On`, the ids a simulation reports." />
 
-`comments: false` leaves out comment boxes in the same way, and `userLabels: false` shows each transition's
-trigger and effects where the chart gives it a `label`. The [API
-reference](/packages/diagram/api/#layoutoptions) lists every option.
+Use `comments: false` to hide comment boxes and `userLabels: false` to show raw triggers and effects
+instead of `label` strings. See [`LayoutOptions`](/packages/diagram/api/#layoutoptions).
 
 ## Fonts
 
-The layout has to know how wide each piece of text is before anything is drawn. It measures with a
-built-in table of the widths of two fonts, Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono, so
-the result is the same in Node and in every browser. The page must then draw the text in those fonts, or
-it will not fit its boxes.
+Layout measures text from a built-in width table for Atkinson Hyperlegible Next and Atkinson Hyperlegible
+Mono, giving identical results in Node and browsers. The rendered page should use those same fonts:
 
-- `@sccharts-lab/diagram/fonts.css` brings them: about 80 kB of WOFF2 files in the package, loaded only
-  when a diagram is on the page.
-- A page that already loads them from `@fontsource-variable/atkinson-hyperlegible-next` and
-  `@fontsource-variable/atkinson-hyperlegible-mono` needs only `diagram.css`: the family names are the same.
-- To use another font, pass your own `measure` function to `layoutChart()` and set the CSS properties
-  `--sc-font` and `--sc-font-mono`.
+- Import `@sccharts-lab/diagram/fonts.css` (~80 kB of bundled WOFF2 files).
+- Or load `@fontsource-variable/atkinson-hyperlegible-next` and
+  `@fontsource-variable/atkinson-hyperlegible-mono` alongside `diagram.css`.
+- For custom fonts, supply `measure` to `layoutChart()` and override `--sc-font` and `--sc-font-mono`.
 
 ## Colours and themes
 
-`diagram.css` takes every colour from a CSS custom property, with KIELER's light colours as the default.
-Without any theme a diagram looks as it does in KIELER. Set the properties on the diagram or on any
-ancestor to restyle it. Because the markup itself has no colours, one drawing serves a light and a dark
-page:
+`diagram.css` reads every colour from CSS custom properties defaulting to KIELER's light palette. Override
+them on the diagram or an ancestor to theme a single SVG for light and dark modes:
 
 <Sample file="diagram/theme.css" />
-
-The same markup twice, after the same tick, without that stylesheet and with it:
 
 <DiagramGrid
 	code={turnstile}
@@ -200,49 +175,42 @@ The same markup twice, after the same tick, without that stylesheet and with it:
 	]}
 />
 
-The [API reference](/packages/diagram/api/#css-custom-properties) lists every property.
+See [CSS custom properties](/packages/diagram/api/#css-custom-properties) for the full list.
 
 ## Keep ELK off the main thread
 
-ELK is the one heavy part: about 1.4 MB of JavaScript, 440 kB gzipped. `layoutChart()` loads it the first
-time it is called, so a bundler puts it in a chunk of its own and a page that never draws never fetches
-it. By default it runs on the thread that called it. That is right in Node and at build time, and fine
-for the occasional diagram.
-
-For a page that lays out while someone types, run ELK in a Web Worker with `workerElk()`. Add `elkjs` to
-your own dependencies, at the version this package uses, so that your bundler finds its worker script.
-With Vite:
+ELK (~440 kB gzipped) loads lazily on first `layoutChart()` call and runs on the calling thread by default.
+For live editing in the browser, offload layout to a Web Worker with `workerElk()`. Install `elkjs`
+matching this package's version; with Vite:
 
 <Sample file="diagram/worker.ts" />
 
-Importing `layoutChart` from `@sccharts-lab/diagram/layout`, as here, keeps ELK's main-thread build out
-of the bundle altogether. With another bundler, copy `node_modules/elkjs/lib/elk-worker.min.js` to your
-static files and pass its address to `workerElk()`. The layout is the same either way.
+Importing from `@sccharts-lab/diagram/layout` keeps ELK's main-thread bundle out of your build. With other
+bundlers, serve `node_modules/elkjs/lib/elk-worker.min.js` statically and pass its URL to `workerElk()`.
 
 ## The markup
 
-The SVG is made to be worked with. Every element of the chart is a group, or for a declaration a line of
-text, with a `data-id` holding its [id](/packages/engine/#element-ids) and classes saying what it is:
+Every diagram element carries `data-id` (its [element id](/packages/engine/#element-ids)) and semantic
+`sc-*` classes:
 
 <Sample file="diagram/markup.mjs" output />
 
-States have `sc-state` with `sc-root`, `sc-superstate` or `sc-simple`, and `sc-initial`, `sc-final` or
-`sc-connector` where they apply. Regions have `sc-region`. Transitions have `sc-transition` with
-`sc-immediate`, `sc-strong`, `sc-termination` or `sc-history`. Use `document.querySelector('[data-id="…"]')`
-to find one, and listen for clicks on the diagram to learn which was hit.
+States carry `sc-state` plus `sc-root`/`sc-superstate`/`sc-simple` and `sc-initial`/`sc-final`/`sc-connector`.
+Regions carry `sc-region`; transitions carry `sc-transition` plus `sc-immediate`/`sc-strong`/`sc-termination`/`sc-history`.
+Query elements with `document.querySelector('[data-id="…"]')`.
 
 ## Entry points
 
-| Import | What it has |
+| Import | Contents |
 | --- | --- |
-| `@sccharts-lab/diagram` | Everything. |
-| `@sccharts-lab/diagram/layout` | `layoutChart()` without the built-in ELK: you pass `elk`. |
-| `@sccharts-lab/diagram/render` | `renderSvg()` alone: no layout, no ELK. |
-| `@sccharts-lab/diagram/highlight` | The highlight helpers alone, for a page with ready-made SVG. |
-| `@sccharts-lab/diagram/types` | The types of a layout. |
-| `@sccharts-lab/diagram/diagram.css`, `@sccharts-lab/diagram/fonts.css` | The stylesheet and the fonts. |
+| `@sccharts-lab/diagram` | Full package. |
+| `@sccharts-lab/diagram/layout` | `layoutChart()` and `workerElk()` without bundled ELK. |
+| `@sccharts-lab/diagram/render` | `renderSvg()` only (no layout or ELK). |
+| `@sccharts-lab/diagram/highlight` | Highlight helpers only, for pre-rendered SVG. |
+| `@sccharts-lab/diagram/types` | Layout types only. |
+| `@sccharts-lab/diagram/diagram.css`, `@sccharts-lab/diagram/fonts.css` | Stylesheet and bundled fonts. |
 
 ## Next
 
-The [API reference](/packages/diagram/api/) lists every option. To save what a simulation did, go on to
-the [trace package](/packages/trace/).
+See the [API reference](/packages/diagram/api/) for all options, or continue to the
+[trace package](/packages/trace/).

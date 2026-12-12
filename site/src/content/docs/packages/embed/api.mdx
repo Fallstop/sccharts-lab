@@ -1,15 +1,14 @@
 ---
 title: "Embed API"
-description: "Every export of @sccharts-lab/embed: the <sccharts-lab-chart> element, the embed's options and address, and the postMessage protocol's commands and events."
+description: "API reference for @sccharts-lab/embed: <sccharts-lab-chart>, embed URL options and the postMessage protocol."
 ---
 
 import PackageFacts from '~components/packages/PackageFacts.astro'
 
 <PackageFacts name="embed" api />
 
-Everything here is imported from `@sccharts-lab/embed`. The [guide](/packages/embed/) shows it at work,
-and [Embedding charts](/reference/embed/) is the manual for page authors. The signatures and tables on
-this page are checked against the package's source.
+Imported from `@sccharts-lab/embed`. See the [guide](/packages/embed/) and
+[Embedding charts](/reference/embed/).
 
 ## The element
 
@@ -19,44 +18,42 @@ this page are checked against the package's source.
 function define(base?: string): void
 ```
 
-Registers `<sccharts-lab-chart>`, once. `base` is the site its embeds come from, for a copy of SCCharts
-Lab served elsewhere; the default is `https://sccharts.jmw.nz/`. `TAG` is the element's name,
-`'sccharts-lab-chart'`.
+Registers `<sccharts-lab-chart>` (`TAG`) idempotently. `base` overrides the default embed host
+(`https://sccharts.jmw.nz/`).
 
 ### `SCChartsLabChart`
 
-The element's class, an `HTMLElement`. Its attributes are the embed's options (`view`, `height`, `tick`,
-`tour`, `controls`, `chart`), where the chart comes from (`example`, `src`, `run`), and `label`, `loading`
-and `base`.
+`HTMLElement` subclass. Attributes: `view`, `height`, `tick`, `tour`, `controls`, `chart`, `example`, `src`,
+`run`, `label`, `loading`, `base`.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `ready` | `Promise<ReadyInfo>` | Resolves once the chart is live. |
-| `compiled` | `CompiledInfo \| undefined` | The latest compile the embed reported. |
-| `tick` | `TickInfo \| undefined` | The latest tick it reported. |
-| `iframe` | `HTMLIFrameElement \| undefined` | The frame. |
-| `step()` | `(inputs?: Inputs) => Promise<TickInfo>` | Sets these inputs and runs one tick. |
-| `setInputs()` | `(inputs: Inputs) => Promise<TickInfo>` | Sets inputs for the next tick without running it. |
-| `reset()` | `() => Promise<TickInfo>` | Back to before the first tick. |
-| `rewind()` | `(tick: number) => Promise<TickInfo>` | Shows an earlier tick of those computed. |
-| `setSource()` | `(source: string) => Promise<CompiledInfo>` | Replaces the chart's text. |
-| `setFiles()` | `(files: Record<string, string>, active?: string) => Promise<CompiledInfo>` | Opens a project of several files. |
-| `selectChart()` | `(chart: string) => Promise<CompiledInfo>` | Shows another chart of the file. |
-| `getState()` | `() => Promise<{ compiled?: CompiledInfo; tick: TickInfo }>` | What the chart shows now. |
+| `ready` | `Promise<ReadyInfo>` | Resolves when live. |
+| `compiled` | `CompiledInfo \| undefined` | Latest compile report. |
+| `tick` | `TickInfo \| undefined` | Latest tick report. |
+| `iframe` | `HTMLIFrameElement \| undefined` | Underlying iframe. |
+| `step()` | `(inputs?: Inputs) => Promise<TickInfo>` | Sets inputs and steps one tick. |
+| `setInputs()` | `(inputs: Inputs) => Promise<TickInfo>` | Sets inputs without stepping. |
+| `reset()` | `() => Promise<TickInfo>` | Resets to before tick 1. |
+| `rewind()` | `(tick: number) => Promise<TickInfo>` | Views an earlier computed tick. |
+| `setSource()` | `(source: string) => Promise<CompiledInfo>` | Replaces chart source. |
+| `setFiles()` | `(files: Record<string, string>, active?: string) => Promise<CompiledInfo>` | Loads a multi-file project. |
+| `selectChart()` | `(chart: string) => Promise<CompiledInfo>` | Selects another chart in the file. |
+| `getState()` | `() => Promise<{ compiled?: CompiledInfo; tick: TickInfo }>` | Returns current state. |
 
-A method's promise rejects when the embed refuses the command, with the embed's message.
+Methods reject with the embed's error message if a command is refused.
 
 ### `SCChartsLabChartEventMap`
 
-The element's events and their `detail`. They are `CustomEvent`s and do not bubble.
+Non-bubbling `CustomEvent`s dispatched by the element.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `ready` | `CustomEvent<ReadyInfo>` | The chart is live. |
-| `compiled` | `CustomEvent<CompiledInfo>` | A chart was compiled: a new source, new files, another chart. |
-| `tick` | `CustomEvent<TickInfo>` | The tick shown changed. |
-| `resize` | `CustomEvent<{ height: number }>` | The content's height, with `height="auto"`. |
-| `error` | `CustomEvent<{ message: string; command?: string }>` | A file could not be fetched, or a command was refused. |
+| `ready` | `CustomEvent<ReadyInfo>` | Chart is live. |
+| `compiled` | `CustomEvent<CompiledInfo>` | Chart compiled or switched. |
+| `tick` | `CustomEvent<TickInfo>` | Displayed tick changed. |
+| `resize` | `CustomEvent<{ height: number }>` | Content height under `height="auto"`. |
+| `error` | `CustomEvent<{ message: string; command?: string }>` | Fetch failure or refused command. |
 
 ### What the events carry
 
@@ -64,60 +61,60 @@ The element's events and their `detail`. They are `CustomEvent`s and do not bubb
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `view` | `string` | The view shown. |
-| `compiled?` | `CompiledInfo` | The chart's compile. |
-| `tick` | `TickInfo` | The tick shown. |
+| `view` | `string` | Active view. |
+| `compiled?` | `CompiledInfo` | Compile report. |
+| `tick` | `TickInfo` | Displayed tick. |
 
 ### `CompiledInfo`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `ok` | `boolean` | KIELER would accept the chart. |
-| `file` | `string` | The file compiled. |
-| `chart?` | `string` | The chart shown and simulated. |
-| `charts` | `string[]` | Every chart of the file. |
-| `diagnostics` | `DiagnosticInfo[]` | Its errors and warnings. |
-| `inputs` | `VariableInfo[]` | Its inputs. |
-| `outputs` | `VariableInfo[]` | Its outputs. |
+| `ok` | `boolean` | KIELER accepts the chart. |
+| `file` | `string` | Compiled file name. |
+| `chart?` | `string` | Selected chart name. |
+| `charts` | `string[]` | All charts in the file. |
+| `diagnostics` | `DiagnosticInfo[]` | Errors and warnings. |
+| `inputs` | `VariableInfo[]` | Chart inputs. |
+| `outputs` | `VariableInfo[]` | Chart outputs. |
 
 ### `TickInfo`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tick` | `number` | The tick shown: 0 before the first. |
-| `ticks` | `number` | How many ticks are computed. After `rewind()`, more than `tick`. |
-| `tour` | `boolean` | The example's guided tour, or a shared run, is in control. |
-| `values` | `Record<string, Value>` | Every variable after the tick, under KIELER's names. Empty at tick 0. |
-| `present` | `Record<string, boolean>` | Which signals were present. |
-| `active` | `string[]` | Ids of the states active at the end of the tick. |
-| `entered` | `string[]` | Ids of the states entered. |
-| `taken` | `string[]` | Ids of the transitions that fired, in order. |
-| `printed` | `string[]` | What the chart printed. |
-| `terminated` | `boolean` | The chart has terminated. |
-| `error?` | `string` | A run-time error stopped the simulation in this tick. |
+| `tick` | `number` | Displayed tick (`0` initially). |
+| `ticks` | `number` | Computed ticks (exceeds `tick` after `rewind()`). |
+| `tour` | `boolean` | Guided tour or shared run active. |
+| `values` | `Record<string, Value>` | Post-tick variables in KIELER naming (empty at tick 0). |
+| `present` | `Record<string, boolean>` | Present signals. |
+| `active` | `string[]` | Active state ids. |
+| `entered` | `string[]` | Entered state ids. |
+| `taken` | `string[]` | Fired transition ids in order. |
+| `printed` | `string[]` | Printed lines. |
+| `terminated` | `boolean` | Chart has terminated. |
+| `error?` | `string` | Halting run-time error message. |
 
 ### `DiagnosticInfo`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `severity` | `'error' \| 'warning' \| 'info'` | An error means the chart is rejected. |
-| `message` | `string` | What is wrong. |
-| `code?` | `string` | A stable name for the kind of problem. |
-| `hint?` | `string` | What to do about it. |
-| `line?` | `number` | The line, from 1. |
-| `column?` | `number` | The column, from 1. |
-| `endLine?` | `number` | The line of the end. |
-| `endColumn?` | `number` | The column of the end. |
+| `severity` | `'error' \| 'warning' \| 'info'` | `'error'` rejects the chart. |
+| `message` | `string` | Error message. |
+| `code?` | `string` | Stable diagnostic code. |
+| `hint?` | `string` | Suggested fix. |
+| `line?` | `number` | 1-based start line. |
+| `column?` | `number` | 1-based start column. |
+| `endLine?` | `number` | End line. |
+| `endColumn?` | `number` | End column. |
 
 ### `VariableInfo`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The variable's name. |
-| `type` | `string` | `pure` for a signal without a value, `bool`, `int`, `float`, `string`. |
-| `signal` | `boolean` | It is a signal. |
-| `valued` | `boolean` | It is a signal with a value. |
-| `dims` | `number[]` | Array sizes, empty for a scalar. |
+| `name` | `string` | Variable name. |
+| `type` | `string` | `pure`, `bool`, `int`, `float` or `string`. |
+| `signal` | `boolean` | Signal flag. |
+| `valued` | `boolean` | Valued signal flag. |
+| `dims` | `number[]` | Array dimensions (empty for scalar). |
 
 ### `Value`
 
@@ -125,7 +122,7 @@ The element's events and their `detail`. They are `CustomEvent`s and do not bubb
 type Value = boolean | number | string | null | Value[]
 ```
 
-`Inputs` is `Record<string, Value>`: inputs by name.
+`Inputs` is `Record<string, Value>`.
 
 ## Options and the address
 
@@ -137,28 +134,27 @@ Also at `@sccharts-lab/embed/options`.
 function embedUrl(base: string, t: EmbedTarget, hash?: string): string
 ```
 
-The address of an embed: `<base>embed/?<options>`. `hash` is a playground link's part after `#`
-(`code=...`), for a chart that is not a guide example.
+Builds `<base>embed/?<options>`, with optional `#`-fragment `hash` (e.g. `code=...`).
 
 ### `EmbedTarget`
 
-An embed's options, each optional, and the example to show. It extends `Partial<EmbedOptions>`.
+Extends `Partial<EmbedOptions>`.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `example?` | `string` | A guide example: `learn/first-chart/dimmer`. |
+| `example?` | `string` | Guide example id (e.g. `learn/first-chart/dimmer`). |
 
 ### `EmbedOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `view` | `EmbedView` | What is shown. |
-| `height` | `EmbedHeight` | How tall the embed is. |
-| `tick?` | `number` | Start at this tick. |
-| `tour` | `boolean` | Start in the example's guided tour. |
-| `controls` | `boolean` | Show the simulation's controls and the diagram's tools. Off: the page drives the chart. |
-| `chart?` | `string` | The chart of the file to show, when not its first. |
-| `source?` | `'parent'` | The chart comes from the page, with `setSource` or `setFiles`. |
+| `view` | `EmbedView` | Visible panes. |
+| `height` | `EmbedHeight` | Height mode or pixels. |
+| `tick?` | `number` | Initial tick. |
+| `tour` | `boolean` | Start in guided tour. |
+| `controls` | `boolean` | Show simulation and diagram controls. |
+| `chart?` | `string` | Target chart when not first. |
+| `source?` | `'parent'` | Source supplied via `setSource`/`setFiles`. |
 
 ### `EmbedView`
 
@@ -166,8 +162,8 @@ An embed's options, each optional, and the example to show. It extends `Partial<
 type EmbedView = 'diagram' | 'sim' | 'editor' | 'full'
 ```
 
-The diagram alone; the diagram and the simulation (`DEFAULT_VIEW`); the editor and the diagram; all three.
-`VIEWS` lists the four, and `VIEW_PARTS` says which parts each shows.
+Diagram only; diagram + simulation (`DEFAULT_VIEW`); editor + diagram; all three. `VIEWS` lists all four;
+`VIEW_PARTS` maps each to its panes.
 
 ### `EmbedHeight`
 
@@ -175,8 +171,8 @@ The diagram alone; the diagram and the simulation (`DEFAULT_VIEW`); the editor a
 type EmbedHeight = 'fill' | 'auto' | number
 ```
 
-`'fill'`: the embed fills its frame. `'auto'`: it takes the height its content needs and reports it with
-`resize` events. A number: that many pixels, from `MIN_HEIGHT` to `MAX_HEIGHT`.
+`'fill'` (fill container), `'auto'` (size to content via `resize` events), or pixel height between
+`MIN_HEIGHT` and `MAX_HEIGHT`.
 
 ### `embedQuery()`
 
@@ -184,7 +180,7 @@ type EmbedHeight = 'fill' | 'auto' | number
 function embedQuery(t: EmbedTarget): string
 ```
 
-The query of an embed's address: only the options that differ from the `DEFAULTS`, in a fixed order.
+Serialises non-default options (compared to `DEFAULTS`) in canonical order.
 
 ### `parseEmbedQuery()`
 
@@ -192,7 +188,7 @@ The query of an embed's address: only the options that differ from the `DEFAULTS
 function parseEmbedQuery(search: string | URLSearchParams): EmbedOptions & { example?: string }
 ```
 
-The options in an address's query. Anything unknown or malformed is left at its default.
+Parses query options, falling back to defaults for unknown or invalid values.
 
 ### `targetFromAttributes()`
 
@@ -200,8 +196,7 @@ The options in an address's query. Anything unknown or malformed is left at its 
 function targetFromAttributes(get: (name: string) => string | null): EmbedTarget
 ```
 
-The options of a `<sccharts-lab-chart>` from its attributes. `get` returns an attribute's value, or
-`null`. The height is `'auto'` unless given.
+Reads options from element attributes (defaults `height` to `'auto'`).
 
 ### `estimateHeight()`
 
@@ -209,26 +204,25 @@ The options of a `<sccharts-lab-chart>` from its attributes. `get` returns an at
 function estimateHeight(view: EmbedView, width?: number): number
 ```
 
-A first guess at the height of an auto-sized embed, so the page moves little when the embed reports its
-own.
+Initial pixel height estimate for auto-sized embeds to reduce layout shift.
 
 ### Parsing single options
 
-| Export | What it reads |
+| Export | Parses |
 | --- | --- |
-| `parseView()` | A view; anything else is the default view. |
+| `parseView()` | View name (falls back to default). |
 | `parseHeight()` | `auto`, `fill`, or pixels (`480`, `480px`). |
-| `parseTick()` | A tick, from 0 to `MAX_TICK`. |
-| `parseFlag()` | A flag: present and empty, or `1`, `true`, `yes`, `on`. |
-| `parseExample()` | A guide example's id. |
-| `parseChartName()` | A chart's name. |
+| `parseTick()` | Tick number (`0` to `MAX_TICK`). |
+| `parseFlag()` | Boolean flag (empty, `1`, `true`, `yes`, `on`). |
+| `parseExample()` | Guide example id. |
+| `parseChartName()` | Chart name. |
 
-`DEFAULT_BASE` is `'https://sccharts.jmw.nz/'`, the site an embed comes from.
+`DEFAULT_BASE` is `'https://sccharts.jmw.nz/'`.
 
 ## The protocol
 
-Also at `@sccharts-lab/embed/protocol`. `PROTOCOL` is `'sccharts-lab'` and `VERSION` is `1`: the `type` and
-`version` of every message's envelope.
+Also at `@sccharts-lab/embed/protocol`. Every message envelope sets `type` to `PROTOCOL` (`'sccharts-lab'`)
+and `version` to `VERSION` (`1`).
 
 ### `envelope()`
 
@@ -236,7 +230,7 @@ Also at `@sccharts-lab/embed/protocol`. `PROTOCOL` is `'sccharts-lab'` and `VERS
 function envelope<T extends object>(body: T): T & { type: typeof PROTOCOL; version: typeof VERSION }
 ```
 
-A command or an event, wrapped in the envelope.
+Wraps a command or event in the protocol envelope.
 
 ### `EmbedCommand`
 
@@ -252,9 +246,8 @@ type EmbedCommand =
     | { command: 'getState' }
 ```
 
-What a page sends to an embed. `CommandName` is the name of one, `COMMANDS` lists the names, and a
-`CommandMessage` is a command in the envelope, with an optional `id` (a `CommandId`: a string or a
-number).
+Page-to-embed commands (`CommandName`, list `COMMANDS`). `CommandMessage` wraps a command in the envelope
+with an optional `id` (`CommandId`: `string | number`).
 
 ### `EmbedEvent`
 
@@ -268,8 +261,7 @@ type EmbedEvent =
     | { event: 'reply'; id: CommandId; ok: boolean; error?: string; result?: unknown }
 ```
 
-What an embed sends to its page. `EventName` is the name of one, and an `EventMessage` is an event in the
-envelope. A `reply` answers the command that carried its `id`.
+Embed-to-page events (`EventName`; enveloped as `EventMessage`). `reply` correlates via `id`.
 
 ### `parseCommand()`
 
@@ -277,7 +269,7 @@ envelope. A `reply` answers the command that carried its `id`.
 function parseCommand(data: unknown): Parsed
 ```
 
-Reads a message sent to an embed, as the embed does.
+Validates an incoming command message.
 
 ### `Parsed`
 
@@ -288,8 +280,8 @@ type Parsed =
     | { kind: 'ignore' }
 ```
 
-`command`: a command the embed can run, as a fresh copy holding only the fields it uses. `invalid`: in the
-envelope, but not a command it can run, with the reason. `ignore`: not for the embed at all.
+`command`: sanitised valid command; `invalid`: malformed enveloped command with reason; `ignore`: unrelated
+message.
 
 ### `parseEvent()`
 
@@ -297,20 +289,18 @@ envelope, but not a command it can run, with the reason. `ignore`: not for the e
 function parseEvent(data: unknown): EventMessage | undefined
 ```
 
-Reads a message sent by an embed: an event in the envelope, else `undefined`.
+Validates an incoming event message, returning `undefined` otherwise.
 
 ### Checks and limits
 
-| Export | What it is |
+| Export | Purpose |
 | --- | --- |
-| `LIMITS` | The most a message may hold: the length of a source, the number of files and inputs, the size and depth of an array. |
-| `isValue()` | Whether something is a value a chart can take. |
-| `checkInputs()` | Why an object is not a set of inputs, or `undefined` when it is one. |
-| `checkPath()` | Why a string is not a project file's path, or `undefined` when it is one. |
+| `LIMITS` | Payload caps (source length, file/input counts, array size/depth). |
+| `isValue()` | Validates a chart value. |
+| `checkInputs()` | Validates an inputs object, returning an error string or `undefined`. |
+| `checkPath()` | Validates a project file path, returning an error string or `undefined`. |
 
 ## For element authors
-
-Two helpers the element uses on its own content, for code that reads charts out of HTML the same way.
 
 ### `inlineFiles()`
 
@@ -318,8 +308,7 @@ Two helpers the element uses on its own content, for code that reads charts out 
 function inlineFiles(host: Element): { files: Record<string, string>; active: string } | undefined
 ```
 
-The files written inside an element: its `<pre>`, `<textarea>` and `<script type="text/sctx">` children,
-each named by its `data-file`. `undefined` when there are none.
+Extracts inline `<pre>`, `<textarea>` and `<script type="text/sctx">` children keyed by `data-file`.
 
 ### `dedent()`
 
@@ -327,5 +316,4 @@ each named by its `data-file`. `undefined` when there are none.
 function dedent(text: string): string
 ```
 
-Source text written inside HTML, without its first and last blank lines and the indentation its lines
-share.
+Trims outer blank lines and shared leading indentation from inline HTML source text.

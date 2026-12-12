@@ -1,0 +1,88 @@
+---
+/**
+ * <Figure>: a photograph, screenshot or external diagram with a caption and optional source credit.
+ * Keeps intrinsic width/height for zero layout shift, opens the full-size asset on click by default,
+ * and supports inline Markdown in `caption` and `credit`.
+ */
+import { inlineMd } from './frame/inline-md'
+
+interface Props {
+	src: string
+	alt: string
+	width: number
+	height: number
+	caption: string
+	credit?: string
+	size?: 'full' | 'medium' | 'compact'
+	surface?: 'photo' | 'diagram'
+	link?: boolean
+}
+
+const { src, alt, width, height, caption, credit, size = 'full', surface = 'photo', link = true } = Astro.props
+---
+
+<figure class:list={['sc-media', `sc-media--${size}`, `sc-media--${surface}`]}>
+	{
+		link ? (
+			<a href={src} class="sc-figure-link sc-media__frame">
+				<img src={src} width={width} height={height} alt={alt} loading="lazy" decoding="async" />
+			</a>
+		) : (
+			<div class="sc-media__frame">
+				<img src={src} width={width} height={height} alt={alt} loading="lazy" decoding="async" />
+			</div>
+		)
+	}
+	<figcaption class="sc-media__caption">
+		<span set:html={inlineMd(caption)} />
+		{credit && <span class="sc-media__credit" set:html={' ' + inlineMd(credit)} />}
+	</figcaption>
+</figure>
+
+<style>
+	.sc-media {
+		margin: 1.5rem 0;
+		max-width: 100%;
+	}
+	.sc-media--medium {
+		max-width: 34rem;
+	}
+	.sc-media--compact {
+		max-width: 24rem;
+	}
+	.sc-media__frame {
+		display: block;
+		overflow: hidden;
+		border: 1px solid var(--c-rule);
+		border-radius: var(--radius-md);
+		background-color: var(--c-sheet);
+		box-shadow: var(--shadow-sm, 0 1px 2px rgba(17, 26, 44, 0.05));
+		transition: border-color 120ms ease;
+	}
+	a.sc-media__frame:hover {
+		border-color: var(--c-accent-bright);
+	}
+	.sc-media--diagram .sc-media__frame {
+		padding: 1rem;
+		background-color: #ffffff;
+	}
+	.sc-media__frame img {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+	.sc-media__caption {
+		margin-top: 0.5rem;
+		max-width: var(--measure);
+		font-size: var(--text-sm);
+		line-height: 1.5;
+		color: var(--c-muted);
+	}
+	.sc-media__caption :global(code) {
+		font-size: 0.9em;
+	}
+	.sc-media__credit {
+		display: inline;
+		opacity: 0.9;
+	}
+</style>

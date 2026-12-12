@@ -5,104 +5,76 @@ sidebar:
   order: 3
 ---
 
+import Figure from '~components/Figure.astro'
 import { Aside, Steps } from '@astrojs/starlight/components'
 
-You can read this whole guide, and run every example in it, without installing anything. To write
-charts of your own you need an editor that shows the diagram as you type, checks the chart as KIELER
-does, and simulates it tick by tick. There are three, and they all read and write the same `.sctx`
-files.
+Every example in this guide runs in the page with nothing installed. For your own `.sctx` charts, pick one
+of three tools; all share the same file format:
 
-| Tool | What it is | Best for |
+| Tool | Runs on | Best for |
 | --- | --- | --- |
-| [SCCharts Lab for VS Code](#sccharts-lab-for-vs-code) | A VS Code extension that runs KIELER's own compiler | Charts kept in files next to the rest of your code; charts with host code |
-| [The playground](#the-playground) | SCCharts Lab in the browser, on this site | Writing, running and sharing charts with nothing to install; C code to download |
-| [KIELER](#the-official-kieler-tools) | Kiel University's own tools: a VS Code extension and an Eclipse application | Features beyond SCCharts, such as model checking and Esterel |
+| [SCCharts Lab for VS Code](#sccharts-lab-for-vs-code) | KIELER’s compiler (local) | Projects next to your code, host C code, C/Java export, breakpoints |
+| [The playground](#the-playground) | Guide engine (in browser) | Zero setup, sharing `#code=` links, downloadable C code |
+| [Official KIELER](#the-official-kieler-tools) | KIELER’s compiler (VS Code / Eclipse) | Model checking, Esterel/Lustre, CLI compilers (`kico`, `scc`) |
 
-The first two are SCCharts Lab, made by the author of this guide
-([who made this](/reference/about/#who-made-this)). The extension runs KIELER's own compiler, fixes a
-number of its crashes, and adds a simulation view and clearer messages. The playground runs this
-guide's engine, which is tested against KIELER on every example and on thousands of random charts. In
-the rest of this guide, *SCCharts Lab* on its own means the extension.
+Throughout this guide, *SCCharts Lab* on its own means the VS Code extension. Both it and the playground are
+independent of Kiel University ([How this guide is checked](/reference/about/#who-made-this)).
 
 ## SCCharts Lab for VS Code
 
-[SCCharts Lab](https://marketplace.visualstudio.com/items?itemName=qinnovate.sccharts-lab) is an
-extension for [Visual Studio Code](https://code.visualstudio.com/) that edits, draws, simulates and
-compiles SCCharts. It is an independent fork of KIELER's VS Code extension: it runs a language server
-built from KIELER's own sources, so it accepts the same charts as KIELER and simulates them the same
-way. Where KIELER crashes on a chart, SCCharts Lab gives a located message, or compiles the chart and
-warns that official KIELER will not. It adds a rewritten simulation view and more helpful diagnostics. It is not affiliated with the KIELER project.
+[SCCharts Lab](https://marketplace.visualstudio.com/items?itemName=qinnovate.sccharts-lab) is an independent
+fork of KIELER’s VS Code extension. It runs KIELER’s own compiler, turns several KIELER crashes into located
+diagnostics, and adds a redesigned simulation view (breakpoints, watches, trace save/replay).
 
-<figure>
-  <a href="/images/sccharts-lab.webp" class="sc-figure-link"><img src="/images/sccharts-lab.webp" width="1440" height="1040" loading="lazy" decoding="async" alt="VS Code with SCCharts Lab: the Washer chart's source on the left; on the right its diagram, where the active states Programme and Washing are drawn in red, and below it the simulation's trace after four ticks: start was present in tick 2, full in tick 3, and the output motor is on from tick 3." /></a>
-  <figcaption>The washing machine from [Hierarchy](/learn/hierarchy/) in SCCharts Lab: the source, the diagram with the active states in red, and the trace of a simulation after four ticks.</figcaption>
-</figure>
+<Figure
+  src="/images/sccharts-lab.webp"
+  width={1440}
+  height={1040}
+  alt="VS Code with SCCharts Lab: the Washer chart source on the left, its diagram on the right with Programme and Washing active in red, and the simulation trace after four ticks below."
+  caption="The `Washer` chart from [Superstates](/learn/hierarchy/) running in SCCharts Lab for VS Code after four ticks."
+/>
 
 ### Install it
 
 <Steps>
 
-1. Install [VS Code](https://code.visualstudio.com/) if you don't have it.
+1. Install [VS Code](https://code.visualstudio.com/), open Extensions (`Ctrl+Shift+X` / `Cmd+Shift+X`), and
+   install **SCCharts Lab** (publisher: *Questionable Innovations*, also on the
+   [Marketplace](https://marketplace.visualstudio.com/items?itemName=qinnovate.sccharts-lab)).
 
-2. Open the Extensions view (`Ctrl+Shift+X`, or `Cmd+Shift+X` on a Mac), search for **SCCharts Lab**
-   and install it. Its publisher is listed as Questionable Innovations. You can also install it from
-   its [Marketplace page](https://marketplace.visualstudio.com/items?itemName=qinnovate.sccharts-lab).
+2. Disable or uninstall *KIELER VS Code* if present, then reload VS Code: both claim `.sctx` and cannot run
+   together.
 
-3. If you have KIELER's own VS Code extension (*KIELER VS Code*) installed, disable or uninstall it.
-   The two register the same commands and languages, and SCCharts Lab refuses to start while the other
-   is enabled. Reload the window afterwards.
-
-4. Make sure a C compiler is available, because simulation compiles your chart to C. On **Windows**,
-   the first simulation offers to download a portable GCC for you (no installer, no changes to your
-   PATH). On **Linux**, install `gcc` with your package manager, for example
-   `sudo apt install build-essential`. On **macOS**, install the Xcode Command Line Tools from a
-   terminal:
-
-   ```sh
-   xcode-select --install
-   ```
+3. Ensure a C compiler is available for simulation:
+   - **Windows:** the first simulation offers a portable GCC download (no PATH edits).
+   - **Linux:** `sudo apt install build-essential` (or your distro’s `gcc`).
+   - **macOS:** run `xcode-select --install`.
 
 </Steps>
 
-There is no Java to install on Windows (x64), Apple Silicon Macs or Linux (x64): the extension brings
-its own Java runtime. On other platforms it needs Java 21 or newer; the command **SCCharts Lab: Show
-Java runtime and C compiler in use** tells you what it found.
+Java is bundled on Windows x64, Apple Silicon Macs and Linux x64; other platforms need Java 21+. Run
+**SCCharts Lab: Show Java runtime and C compiler in use** from the Command Palette to inspect your setup.
 
-### Use it
+### Day-to-day workflow
 
-- **Write.** Open a folder, create a file ending in `.sctx`, and write a chart. Completion
-  (`Ctrl+Space`) proposes keywords, variables and state names; hovering a name explains it.
-- **See the diagram.** Use the preview button in the editor's title bar, or **Open Diagram Preview**
-  (`Ctrl+Alt+V`). The diagram updates as you edit and follows your cursor: put the cursor in a state or
-  a transition and the diagram selects it; click something in the diagram to select its text.
-- **Simulate.** Press **Simulate…** in the preview's toolbar and choose a simulation system. Pick
-  **Netlist-based Simulation (C)**: it is KIELER's default, and the one every example in this guide is
-  checked against. Then **Step** (`Space`) runs one tick, **Back** (`Backspace`) goes back one, **Run**
-  keeps going, and **Restart** starts again from tick 0. The diagram marks the active states and the
-  transitions just taken.
-- **Set inputs.** The trace under the diagram has a **Next** column: click a boolean input to flip it,
-  or type a number and press `Enter`. The chart reads the value at the next tick, and the input keeps
-  that value until you change it, as everywhere in KIELER.
-- **Read the diagnostics.** Syntax and name errors are underlined as you type. A moment after you stop
-  typing, the extension also runs the first stages of KIELER's compiler and marks what they find
-  (instantaneous loops, causality cycles and the like) with squiggles labelled **KIELER · live**. Every
-  message is also in the Problems panel.
-- **Generate code.** **Code**, at the right end of the preview's toolbar, generates C or Java and opens
-  the files as read-only tabs; save the ones you want to keep.
+- **Diagram preview:** click the preview icon or press `Ctrl+Alt+V`. Editor cursor and diagram stay linked.
+- **Simulate:** click **Simulate…** → **Netlist-based Simulation (C)** (KIELER’s default). Use **Step**
+  (`Space`), **Back** (`Backspace`), **Run** and **Restart**. Flip inputs in the **Next** column; values
+  persist until changed.
+- **Live diagnostics:** syntax and name errors appear as you type; scheduling checks (*KIELER · live*) run
+  shortly after you pause.
+- **Code export:** click **Code** in the preview toolbar to generate C or Java.
 
-The simulation can also pause itself at breakpoints (when a state is entered, or when a condition
-holds), evaluate watch expressions after every tick, and save and replay traces. The extension's
-[README](https://github.com/Fallstop/sccharts-lab/blob/main/keith-vscode/README.md) describes everything.
+See the extension’s [README](https://github.com/Fallstop/sccharts-lab/blob/main/keith-vscode/README.md) for
+breakpoints, watches and trace files.
 
 <Aside type="tip">
-Editing a chart while it is being simulated marks the simulation as out of date: **Restart** turns into
-**Rebuild**, which compiles your new version and starts again from tick 0.
+Editing a chart during simulation turns **Restart** into **Rebuild**, recompiling and restarting at tick 0.
 </Aside>
 
 ### Check your setup
 
-To make sure everything works, create a file `toggle.sctx` with this chart, the lamp from
-[Thinking in ticks](/learn/ticks/):
+Create `toggle.sctx`:
 
 ```sctx title="toggle.sctx"
 scchart Toggle {
@@ -119,97 +91,54 @@ scchart Toggle {
 
 <Steps>
 
-1. Open the diagram preview. It shows two states, `Off` with a heavy outline (the initial state) and
-   `On`, and an arrow each way.
-
-2. Press **Simulate…** in the preview's toolbar and choose **Netlist-based Simulation (C)**. The
-   first simulation compiles the chart to C, so it takes a few seconds. Then the toolbar shows
-   **Step**, **Back**, **Run** and **Restart**, and the trace opens under the diagram: a table with
-   one row per variable, holding its name, then the **Next** column (what the chart reads in the
-   coming tick), then one column per tick that has run.
-
-3. In the **Next** column, click `button`'s value to make it true. Then press **Step** twice.
+1. Open the diagram preview (`Ctrl+Alt+V`) and verify `Off` (heavy outline) and `On` appear.
+2. Click **Simulate…** → **Netlist-based Simulation (C)** (the first C build takes a few seconds).
+3. Set `button` to `true` in the **Next** column and press **Step** twice.
 
 </Steps>
 
-After the first step (tick 1) the chart is still in `Off` and `light` is false; after the second
-(tick 2) it is in `On` and `light` is true. The delay is not a fault: tick 1 only starts the chart, as
-[Thinking in ticks](/learn/ticks/#what-happens-in-tick-1) explains. If you see this, your setup works.
-If the simulation does not start, **SCCharts Lab: Show Java runtime and C compiler in use** tells you
-what the extension found, and [Setup problems](/reference/troubleshooting/#setup-problems) goes
-through the usual causes.
+After tick 1 the chart is still in `Off` (`light = false`); after tick 2 it moves to `On` (`light = true`),
+because tick 1 only starts the chart ([What happens in tick 1](/learn/ticks/#what-happens-in-tick-1)). If
+simulation fails to start, see [Setup problems](/reference/troubleshooting/#setup-problems).
 
 ## The playground
 
-The [playground](/playground/) is SCCharts Lab in your browser: an editor, the diagram as you type,
-and the same simulation as the guide's examples. A project can have several files that import each
-other. Your projects are saved in the browser as you edit, and in Chrome or Edge the playground can work on
-a folder of your computer and save back into it. **Copy link** puts your chart into the link itself, so
-you can share it without an account. The panel under the editor also lists the problems, shows what
-the chart prints, saves and replays traces in the extension's formats, and gives the chart's C code,
-with a `main.c` that builds it.
+The [playground](/playground/) is SCCharts Lab in your browser: multi-file projects with `import`, live
+diagrams, simulation, watches, trace import/export (compatible with the VS Code extension), `#code=` sharing
+links, and downloadable C code with `main.c`. Chromium browsers can also edit a local folder directly.
 
-Every chart and simulation in the guide has an **Open in the playground** link that starts you from that
-chart, and every exercise opens its starter there, with the task above it and **Compare with the model
-solution** to check your answer. The playground runs this guide's engine, a reimplementation of KIELER's
-compiler and simulator in TypeScript ([How this guide is checked](/reference/about/)). A browser has no
-C compiler, so the playground cannot run charts with host code; their C code is there to download and
-build. [The playground](/reference/playground/) describes it part by part.
+<Figure
+  src="/images/playground.webp"
+  width={1440}
+  height={900}
+  alt="The SCCharts Lab browser playground running the same Washer chart at tick 4, with code editor on the left, live diagram on the right, and the waveform simulation panel below."
+  caption="The same `Washer` chart at tick 4 in the in-browser [playground](/playground/)."
+/>
+
+Because browsers lack a C compiler, host-code charts cannot simulate in the playground (you can still
+download their C). Full feature tour: [The playground](/reference/playground/).
 
 ## The official KIELER tools
 
-KIELER is the modelling environment from Kiel University in which SCCharts was developed. Its
-documentation is the [KIELER wiki](https://github.com/kieler/semantics/wiki), and its
-[syntax pages](https://github.com/kieler/semantics/wiki/Syntax) are the language's reference. KIELER
-comes in two forms.
+Kiel University’s [KIELER](https://github.com/kieler) environment (documented on the
+[KIELER wiki](https://github.com/kieler/semantics/wiki) and its
+[Syntax reference](https://github.com/kieler/semantics/wiki/Syntax)) ships in two forms:
 
 ### KIELER VS Code
 
-KIELER's extension for VS Code comes in two parts, both from the Marketplace or Open VSX: **KLighD VS
-Code** draws the diagrams and **KIELER VS Code** provides the language support, the compiler and the
-simulator. It needs Java 21 or newer on your PATH, and a C compiler for C simulation. Install both and open
-an `.sctx` file; *Open in Diagram* in the editor's context menu shows the diagram, and *Simulation:
-Simulate current model with...* in the Command Palette starts a simulation, which is controlled from a
-KIELER view in the side bar. During a simulation the current state is marked red and the transitions just
-taken blue, as in this guide.
-
-The [VS Code page of the KIELER wiki](https://github.com/kieler/semantics/wiki/VS-Code-Extensions) walks
-through it, and links to both extensions. Its compiler is built from the same KIELER sources as
-SCCharts Lab's ([Official KIELER and SCCharts Lab](/reference/about/#official-kieler-and-sccharts-lab)).
-Remember that the extension cannot be enabled at the same time as SCCharts Lab.
-
-One trap: a chart with certain syntax errors, such as a keyword used as a name
-(`input bool reset`), never finishes compiling, and no message says so. If a simulation does not start,
-fix the errors the editor marks first ([The simulation never starts](/reference/troubleshooting/#the-simulation-never-starts)).
+Install both **KLighD VS Code** (diagrams) and **KIELER VS Code** (language & simulator) from the
+Marketplace or Open VSX (requires Java 21+ and GCC on `PATH`; disable SCCharts Lab first). See the
+[VS Code wiki page](https://github.com/kieler/semantics/wiki/VS-Code-Extensions). Note that some syntax
+errors (such as `input bool reset`) cause compilation to hang silently; fix editor squiggles before
+simulating ([The simulation never starts](/reference/troubleshooting/#the-simulation-never-starts)).
 
 ### KIELER SCCharts for Eclipse
 
-The original KIELER is an application built on Eclipse. Besides the SCCharts editor, compiler and
-simulator, it offers model checking, a simulation visualisation, and compilers for Esterel and Lustre.
-Download it from the [KIELER releases on GitHub](https://github.com/kieler/semantics/releases), which
-have builds for Windows, Linux and macOS (Intel and Apple Silicon). It needs Java 21 or newer, and GCC
-on your PATH for the default C simulation. Unpack it and start the KIELER executable;
-*File → New → SCChart* creates a chart, the diagram updates when you save, and the diagram view's toolbar
-starts a simulation. The [quick start guide](https://github.com/kieler/semantics/wiki/Quick-Start-Guide)
-has screenshots of every step, and the [downloads page](https://github.com/kieler/semantics/wiki/Downloads)
-lists known issues (on macOS, for instance, a freshly downloaded copy may need its quarantine flag
-removed before it will start).
+The original Eclipse application adds model checking, simulation visualisations, Esterel/Lustre support,
+and the CLI compilers `kico` and `scc`. Download builds for Windows, Linux and macOS from
+[KIELER releases on GitHub](https://github.com/kieler/semantics/releases) (requires Java 21+ and GCC).
+Step-by-step screenshots are in the
+[Quick Start Guide](https://github.com/kieler/semantics/wiki/Quick-Start-Guide) and platform notes on
+[Downloads](https://github.com/kieler/semantics/wiki/Downloads).
 
-The same release also contains command-line compilers (`kico` and the smaller `scc`), for building
-charts in scripts and makefiles.
-
-## Which one should I use?
-
-- **Learning with this guide:** nothing to install. Run the examples in the page and experiment in the
-  [playground](/playground/).
-- **Writing charts of your own:** either form of SCCharts Lab. The playground needs nothing installed
-  and works in any browser; it saves your projects as you work, and its C code tab gives the C for a
-  device. The extension keeps your charts in files in VS Code, next to the rest of your code, runs
-  KIELER's own compiler, and generates C or Java. A trace saved in one opens in the other.
-- **Host code:** the extension (or KIELER). Its simulation compiles the chart with gcc, so host code
-  runs; the playground gives such a chart's C code but cannot run it.
-- **Beyond SCCharts:** KIELER for Eclipse, if you need model checking, the simulation visualisation,
-  or KIELER's Esterel and Lustre support. Your `.sctx` files work in all of these tools.
-
-Whichever you choose, the language is the same, and so is everything this guide teaches. Next:
-[Thinking in ticks](/learn/ticks/).
+Next: [Thinking in ticks](/learn/ticks/).

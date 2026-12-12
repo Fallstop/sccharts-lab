@@ -1,39 +1,38 @@
 ---
 title: "Trace API"
-description: "Every function, class and type of @sccharts-lab/trace: traces of runs, the four file formats, replay, renaming, sequences and comparison."
+description: "API reference for @sccharts-lab/trace: trace records, file formats, replay, renaming, sequences and run comparison."
 ---
 
 import PackageFacts from '~components/packages/PackageFacts.astro'
 
 <PackageFacts name="trace" api />
 
-Everything here is imported from `@sccharts-lab/trace`. The [guide](/packages/trace/) shows the calls at
-work, and says which [subpaths](/packages/trace/#without-the-engine) hold the parts that do not need the
-engine. The signatures and tables on this page are checked against the package's source.
+Imported from `@sccharts-lab/trace`. See the [guide](/packages/trace/) for usage and engine-free
+[subpaths](/packages/trace/#without-the-engine).
 
 ## A trace
 
 ### `TraceRecord`
 
-A run: every variable's value after each tick.
+Variable values after each tick.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `model?` | `string` | The file name of the chart, when known. |
-| `variables` | `TraceVariable[]` | The trace's columns. |
-| `ticks` | `Record<string, unknown>[]` | `ticks[i]` holds the values after tick `i + 1`, by variable name. |
-| `pauses?` | `number[]` | Ticks after which a replay stops running: KTrace's `pause`. |
-| `notes?` | `string[]` | What a reader dropped or guessed, worth telling the user. |
-| `times?` | `number[]` | Seconds at each tick, for a run or a sequence in time. |
-| `printed?` | `string[][]` | What the chart printed in each tick, line by line. |
+| `model?` | `string` | Chart file name. |
+| `variables` | `TraceVariable[]` | Trace columns. |
+| `ticks` | `Record<string, unknown>[]` | `ticks[i]` holds values after tick `i + 1`. |
+| `pauses?` | `number[]` | Tick breakpoints (KTrace `pause`). |
+| `notes?` | `string[]` | Reader warnings or assumptions. |
+| `times?` | `number[]` | Timestamps in seconds per tick. |
+| `printed?` | `string[][]` | Printed lines per tick. |
 
 ### `TraceVariable`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The variable's name, as KIELER's simulation has it. |
-| `role?` | `TraceRole` | Unknown when the file does not say, as in CSV. |
-| `type?` | `string` | `bool`, `int`, `float` or `string`, when known. |
+| `name` | `string` | KIELER pool variable name. |
+| `role?` | `TraceRole` | Omitted when unknown (e.g. CSV). |
+| `type?` | `string` | `bool`, `int`, `float` or `string`. |
 
 ### `TraceRole`
 
@@ -47,15 +46,14 @@ type TraceRole = 'input' | 'output' | 'local'
 function traceFromRun(result: CompileResult, run: EngineRun, options?: TraceOptions): TraceRecord
 ```
 
-The trace of a run of the engine: every variable of KIELER's data pool after each tick, and what the
-chart printed. `run` is a `Simulation` or its `history`. A tick with a run-time error ends the trace.
+Builds a trace from a `Simulation` or its `history`, stopping at any run-time error.
 
 ### `TraceOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `model?` | `string` | The file name the trace names. |
-| `inputs?` | `'pool' \| 'read'` | `'pool'` (the default): each input as it is after the tick. `'read'`: as the tick read it, which differs where a chart writes its own input. |
+| `model?` | `string` | Model file name stored in trace. |
+| `inputs?` | `'pool' \| 'read'` | `'pool'` (default): post-tick values; `'read'`: pre-tick values (if chart mutates inputs). |
 
 ### `EngineRun`
 
@@ -69,7 +67,7 @@ type EngineRun = Simulation | readonly SimTickResult[]
 function traceColumns(result: CompileResult): TraceVariable[]
 ```
 
-The columns `traceFromRun()` gives for a chart: name, role and type.
+Columns `traceFromRun()` produces for a chart.
 
 ### `poolVariables()`
 
@@ -77,18 +75,18 @@ The columns `traceFromRun()` gives for a chart: name, role and type.
 function poolVariables(result: CompileResult): PoolVariable[]
 ```
 
-KIELER's data pool for the chart, in KIELER's order. Empty when the chart does not compile.
+KIELER data pool entries in KIELER order (empty if compilation failed).
 
 ### `PoolVariable`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The name in the pool. |
-| `input` | `boolean` | It is an input. |
-| `output` | `boolean` | It is an output. |
-| `type` | `string` | KIELER's type name: `bool`, `int`, `float`, `string`, `class`, `struct`. |
-| `dims` | `number[]` | Array sizes, empty for a scalar. |
-| `late` | `boolean` | Not in the pool before the first tick: a string without a value, a member of a class. |
+| `name` | `string` | Pool name. |
+| `input` | `boolean` | Input flag. |
+| `output` | `boolean` | Output flag. |
+| `type` | `string` | `bool`, `int`, `float`, `string`, `class` or `struct`. |
+| `dims` | `number[]` | Array dimensions (empty for scalar). |
+| `late` | `boolean` | Absent before tick 1 (unset string or class member). |
 
 ### `initialValue()`
 
@@ -96,7 +94,7 @@ KIELER's data pool for the chart, in KIELER's order. Empty when the chart does n
 function initialValue(variable: PoolVariable): Value
 ```
 
-An input's value before the first tick.
+Default value before tick 1.
 
 ## Files
 
@@ -106,7 +104,7 @@ An input's value before the first tick.
 function writeTrace(trace: TraceRecord, format: TraceFormat): string
 ```
 
-The text of a trace file.
+Serialises a trace to text.
 
 ### `readTrace()`
 
@@ -114,8 +112,7 @@ The text of a trace file.
 function readTrace(text: string, formatOrFileName: TraceFormat | string): TraceRecord
 ```
 
-Reads a trace file. The second argument is a format, or a file name whose extension names one. Throws a
-`TraceFileError`.
+Parses a trace using a format name or file extension. Throws `TraceFileError` on failure.
 
 ### `TraceFormat`
 
@@ -129,8 +126,7 @@ type TraceFormat = 'ktrace' | 'csv' | 'json' | 'xml'
 const TRACE_FORMATS: { format: TraceFormat; label: string; extension: string }[]
 ```
 
-The four formats with a label and a file extension each, for a Save dialog. `TRACE_FORMAT_ID` is
-`'sccharts-lab-trace'`, the `format` its JSON and XML files carry.
+Metadata for all four formats. `TRACE_FORMAT_ID` (`'sccharts-lab-trace'`) tags JSON and XML files.
 
 ### `traceFormatOf()`
 
@@ -138,11 +134,11 @@ The four formats with a label and a file extension each, for a Save dialog. `TRA
 function traceFormatOf(fileName: string): TraceFormat | undefined
 ```
 
-The format a file name's extension names.
+Infers format from a file extension.
 
 ### `TraceFileError`
 
-The error `readTrace()` throws: an `Error` whose message says the line and the reason.
+Error thrown by `readTrace()` with line number and reason.
 
 ### `inputsOnly()`
 
@@ -150,7 +146,7 @@ The error `readTrace()` throws: an `Error` whose message says the line and the r
 function inputsOnly(trace: TraceRecord): TraceRecord
 ```
 
-The trace with only its inputs: an input sequence for another chart.
+Strips non-inputs to produce an input sequence.
 
 ## Replay
 
@@ -164,52 +160,51 @@ function replayTrace(
 ): ReplayOutcome
 ```
 
-Replays a whole trace into a chart and reports every output that differs. By default into a fresh
-simulation; with `simulation`, into yours, from its current tick. `stopAtMismatch` stops at the first
-tick that differs. `model` names the chart in the replayed run's own trace.
+Replays a trace into a fresh simulation (or existing `simulation`) and checks outputs. `stopAtMismatch`
+halts on the first differing tick; `model` tags the returned run.
 
 ### `EngineReplayOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `label?` | `string` | How the replay names the file. Default `trace`. |
-| `checkOutputs?` | `boolean` | `false` when the outputs are not expected to match. Default `true`. |
-| `renames?` | `Renames` | The file's names to the chart's, applied before matching. |
+| `label?` | `string` | Display label. Default `'trace'`. |
+| `checkOutputs?` | `boolean` | Compare outputs. Default `true`. |
+| `renames?` | `Renames` | File-to-chart variable rename map. |
 
 ### `ReplayOutcome`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `replay` | `SimulationReplay` | The replay, at its end. |
-| `mismatches` | `ReplayMismatch[]` | Every output that differs, tick by tick. |
-| `firstMismatch?` | `ReplayMismatch[]` | The outputs that differ at the first tick that differs. |
-| `run` | `TraceRecord` | The replayed run as a trace. |
-| `state` | `ReplayState` | The replay's summary. |
-| `error?` | `Diagnostic` | The run-time error that stopped the chart, if one did. |
+| `replay` | `SimulationReplay` | Completed replay controller. |
+| `mismatches` | `ReplayMismatch[]` | All output mismatches. |
+| `firstMismatch?` | `ReplayMismatch[]` | Mismatches at the first differing tick. |
+| `run` | `TraceRecord` | Recorded trace of the replayed run. |
+| `state` | `ReplayState` | Final summary. |
+| `error?` | `Diagnostic` | Run-time error that halted replay, if any. |
 
 ### `ReplayMismatch`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tick` | `number` | The tick. |
-| `name` | `string` | The output. |
-| `expected` | `unknown` | The file's value. |
-| `actual` | `unknown` | The chart's value. |
+| `tick` | `number` | Tick number. |
+| `name` | `string` | Output name. |
+| `expected` | `unknown` | Trace value. |
+| `actual` | `unknown` | Chart value. |
 
 ### `ReplayState`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `label` | `string` | The file's name. |
-| `length` | `number` | Ticks in the file. |
-| `tick` | `number` | Rows of the file replayed so far. |
-| `checked` | `string[]` | Outputs in both the file and the chart, checked after each tick. |
-| `ignored` | `string[]` | Inputs of the file the chart does not have. |
-| `unset` | `string[]` | Inputs of the chart the file does not set. |
-| `mismatchTicks` | `number` | How many ticks so far have an output that differs. |
-| `firstMismatch?` | `{ tick: number; text: string }` | The first of them, in words. |
-| `problems` | `string[]` | Values of the file that do not fit the chart's inputs. |
-| `notes` | `string[]` | What the reader left out of the file. |
+| `label` | `string` | Trace label. |
+| `length` | `number` | Total ticks in trace. |
+| `tick` | `number` | Ticks replayed so far. |
+| `checked` | `string[]` | Matched outputs checked each tick. |
+| `ignored` | `string[]` | Trace inputs missing from chart. |
+| `unset` | `string[]` | Chart inputs missing from trace. |
+| `mismatchTicks` | `number` | Count of ticks with mismatches. |
+| `firstMismatch?` | `{ tick: number; text: string }` | First mismatch summary. |
+| `problems` | `string[]` | Type coercion issues on inputs. |
+| `notes` | `string[]` | Reader notes. |
 
 ### `SimulationReplay`
 
@@ -217,46 +212,45 @@ tick that differs. `model` names the chart in the replayed run's own trace.
 new SimulationReplay(result: CompileResult, simulation: Simulation, trace: TraceRecord, options?: EngineReplayOptions)
 ```
 
-Drives a simulation from a trace, a tick at a time. The file's first row is the simulation's next tick.
+Steps a simulation through a trace one tick at a time.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `done` | `boolean` | The file has driven its last row. |
-| `step()` | `() => ReplayStep \| undefined` | Runs the next tick with the file's inputs. `undefined` once the file has ended or the chart has stopped. |
-| `run()` | `(stop?: (step: ReplayStep) => boolean) => ReplayStep[]` | Runs to the end of the file, or until `stop` returns `true` for a tick. |
-| `rewindTo()` | `(tick: number) => void` | Goes back to the state after `tick`. |
-| `state()` | `() => ReplayState` | The replay's summary so far. |
-| `error` | `Diagnostic \| undefined` | The run-time error that stopped the chart, if one did. |
-| `replay` | `TraceReplay` | The matching underneath. |
+| `done` | `boolean` | True after the final trace row. |
+| `step()` | `() => ReplayStep \| undefined` | Advances one tick; returns `undefined` when done or errored. |
+| `run()` | `(stop?: (step: ReplayStep) => boolean) => ReplayStep[]` | Runs to end or until `stop(step)` is `true`. |
+| `rewindTo()` | `(tick: number) => void` | Rewinds to state after `tick`. |
+| `state()` | `() => ReplayState` | Current summary. |
+| `error` | `Diagnostic \| undefined` | Halting run-time error, if any. |
+| `replay` | `TraceReplay` | Underlying matcher. |
 
 ### `ReplayStep`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tick` | `SimTickResult` | The engine's result for the tick. |
-| `inputs` | `Record<string, unknown>` | The inputs the file gave it, in the chart's types. |
-| `mismatches` | `ReplayMismatch[]` | The checked outputs that differ after it. |
-| `pause` | `boolean` | The file asks to stop running here: KTrace's `pause`. |
+| `tick` | `SimTickResult` | Engine tick result. |
+| `inputs` | `Record<string, unknown>` | Coerced inputs applied. |
+| `mismatches` | `ReplayMismatch[]` | Output mismatches in this tick. |
+| `pause` | `boolean` | Trace breakpoint (`pause`) on this tick. |
 
 ### `TraceReplay`
 
-The matching and checking behind a replay, without a simulation: for a tool that runs the chart
-elsewhere, as the VS Code extension runs it on KIELER. From `@sccharts-lab/trace/trace-replay` too.
+Engine-independent matching and checking (also at `@sccharts-lab/trace/trace-replay`).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `driven` | `string[]` | Inputs the file sets and the chart reads. |
-| `ignored` | `string[]` | Inputs of the file the chart does not have. |
-| `unset` | `string[]` | Inputs of the chart the file does not set. |
-| `checked` | `string[]` | Outputs in both. |
-| `length` | `number` | Ticks in the file. |
-| `inputsFor()` | `(tick: number, current: (id: string) => unknown) => Map<string, unknown>` | The values the chart reads at a tick. |
-| `check()` | `(tick: number, actual: (id: string) => unknown) => ReplayMismatch[]` | Compares the chart's outputs after a tick with the file's. |
-| `mismatchesOf()` | `(name: string) => ReplayMismatch[]` | Where one variable differs. |
-| `state()` | `(tick: number) => ReplayState` | The summary at a tick. |
+| `driven` | `string[]` | Matched inputs. |
+| `ignored` | `string[]` | Unmatched trace inputs. |
+| `unset` | `string[]` | Unmatched chart inputs. |
+| `checked` | `string[]` | Matched outputs. |
+| `length` | `number` | Tick count. |
+| `inputsFor()` | `(tick: number, current: (id: string) => unknown) => Map<string, unknown>` | Inputs to feed at `tick`. |
+| `check()` | `(tick: number, actual: (id: string) => unknown) => ReplayMismatch[]` | Checks outputs at `tick`. |
+| `mismatchesOf()` | `(name: string) => ReplayMismatch[]` | Mismatches for one variable. |
+| `state()` | `(tick: number) => ReplayState` | Summary at `tick`. |
 
-`replayTargets(result)` gives a chart's variables as the `ReplayTarget`s a `TraceReplay` is made with, and
-`coerceInput(value, type)` converts a file's value to a chart's type.
+Helpers: `replayTargets(result)` converts chart variables to `ReplayTarget[]`; `coerceInput(value, type)`
+coerces trace values.
 
 ## Names that differ
 
@@ -266,16 +260,15 @@ elsewhere, as the VS Code extension runs it on KIELER. From `@sccharts-lab/trace
 function suggestRenames(from: NamedVariable[], to: NamedVariable[], aliases?: Alias[]): RenameSuggestion[]
 ```
 
-Pairs the names only `from` has with the names only `to` has: first the pairs in `aliases`, then names
-spelled alike apart from case and separators. A name is paired only when exactly one name fits it.
+Uniquely pairs unmatched names using `aliases` first, then case/separator-insensitive matching.
 
 ### `RenameSuggestion`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `from` | `string` | A name of the first side. |
-| `to` | `string` | The name it stands for on the other. |
-| `reason` | `'remembered' \| 'spelling'` | From `aliases`, or by its spelling. |
+| `from` | `string` | Source name. |
+| `to` | `string` | Target name. |
+| `reason` | `'remembered' \| 'spelling'` | Matched via `aliases` or spelling. |
 
 ### `renameTrace()`
 
@@ -283,7 +276,7 @@ spelled alike apart from case and separators. A name is paired only when exactly
 function renameTrace(trace: TraceRecord, renames: Renames): TraceRecord
 ```
 
-The trace with its variables renamed. Names not in `renames` stay.
+Returns a copy of `trace` with mapped variables renamed.
 
 ### `Renames`
 
@@ -291,18 +284,18 @@ The trace with its variables renamed. Names not in `renames` stay.
 type Renames = Record<string, string>
 ```
 
-Names of one side to the names they stand for on the other.
+Map of old to new variable names.
 
 ### The other helpers
 
-| Export | What it is |
+| Export | Purpose |
 | --- | --- |
-| `NamedVariable` | A name and, when known, its role: what the matching works on. A `TraceVariable` fits. |
-| `Alias` | Two names a user said are one variable. |
-| `rememberAliases()`, `forgetAliases()` | A list of aliases with pairs added or removed. |
-| `unmatched()`, `couldMatch()` | The names each side lacks, and whether any could pair. |
-| `nameKey()`, `sameKind()` | A name without case and separators, and whether two variables' roles allow a pair. |
-| `describeRenames()` | The renames in words, for a report. |
+| `NamedVariable` | Name plus optional role (compatible with `TraceVariable`). |
+| `Alias` | Remembered equivalent name pair. |
+| `rememberAliases()`, `forgetAliases()` | Add or remove alias pairs. |
+| `unmatched()`, `couldMatch()` | Find unmatched names and check for possible pairings. |
+| `nameKey()`, `sameKind()` | Normalised comparison key and role compatibility check. |
+| `describeRenames()` | Human-readable rename summary. |
 
 ## Sequences
 
@@ -312,7 +305,7 @@ Names of one side to the names they stand for on the other.
 function runOnSequence(result: CompileResult, sequence: TraceRecord, ticks: number, options?: { label?: string; model?: string }): SequenceRun
 ```
 
-Runs a fresh simulation for `ticks` ticks with its inputs from `sequence`.
+Simulates `ticks` ticks driven by `sequence`.
 
 ### `runOnTimedSequence()`
 
@@ -325,15 +318,14 @@ function runOnTimedSequence(
 ): SequenceRun
 ```
 
-Runs a fresh simulation on a sequence with times, up to `until` seconds. A chart with a clock ticks at the
-sequence's moments and when it asks to be woken; another chart as `mode` says.
+Simulates a timed sequence up to `until` seconds, ticking on input events and clock wakeups (or `mode`).
 
 ### `SequenceRun`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `trace` | `TraceRecord` | The run. |
-| `notes` | `string[]` | What to tell the user: inputs the sequence does not set, or the chart lacks. |
+| `trace` | `TraceRecord` | Resulting run trace. |
+| `notes` | `string[]` | Unset or ignored input notes. |
 
 ### `TickMode`
 
@@ -344,19 +336,18 @@ type TickMode =
     | { kind: 'events' }
 ```
 
-How a chart is ticked in time. `clock`: at the sequence's moments and whenever the chart asks to be
-woken, with the time since the last tick in the variable `delta`. `timer`: at the sequence's moments and
-every `period` seconds, with `input` true on the timer's ticks. `events`: at the sequence's moments only.
+Timed ticking strategy: `clock` (event + wakeup with elapsed time in `delta`), `timer` (event + fixed
+`period`), or `events` (input changes only).
 
 ### Timing helpers
 
-| Export | What it is |
+| Export | Purpose |
 | --- | --- |
-| `TimedSchedule` | Hands out the ticks of one timed run in order, as `TimedTick`s. |
-| `timedEvents()` | The moments of a timed sequence, with what changes at each. |
-| `traceTimes()` | Seconds after each tick of a trace, when it has times. |
-| `timeDeltaOf()` | The variable that tells a timed chart how much time passed. |
-| `MAX_TIMED_TICKS` | The tick at which a timed run stops in any case. |
+| `TimedSchedule` | Yields ordered `TimedTick`s for a timed run. |
+| `timedEvents()` | Extracts timed change events from a sequence. |
+| `traceTimes()` | Per-tick timestamps in seconds. |
+| `timeDeltaOf()` | Finds a timed chart's delta variable. |
+| `MAX_TIMED_TICKS` | Hard tick cap for timed runs. |
 
 ## Comparison
 
@@ -366,7 +357,7 @@ every `period` seconds, with `input` true on the timer's ticks. `events`: at the
 function compareRuns(runs: ({ label: string; result: CompileResult; run: EngineRun } & TraceOptions)[]): TraceComparison
 ```
 
-Compares runs of the engine. The first is the reference.
+Compares engine runs against the first (reference) run.
 
 ### `compareTraces()`
 
@@ -374,47 +365,47 @@ Compares runs of the engine. The first is the reference.
 function compareTraces(traces: NamedTrace[]): TraceComparison
 ```
 
-Compares traces against the first: tick by tick, or moment by moment when all have times.
+Compares traces against the first, by tick or by time when all traces include `times`.
 
 ### `NamedTrace`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `label` | `string` | How the report names the run. |
-| `trace` | `TraceRecord` | The run. |
+| `label` | `string` | Run label in reports. |
+| `trace` | `TraceRecord` | Trace data. |
 
 ### `TraceComparison`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `alignment` | `Alignment` | `'tick'`, or `'time'` when every trace has times. |
-| `traces` | `{ label: string; model?: string; ticks: number; duration?: number }[]` | The traces compared. |
-| `until?` | `number` | Aligned by time: the moment the comparison ends. |
-| `variables` | `VariableComparison[]` | The variables every trace has. |
-| `partial` | `{ name: string; labels: string[] }[]` | Variables only some traces have. |
-| `printed?` | `PrintedComparison` | What the charts printed, lined up. |
+| `alignment` | `Alignment` | `'tick'` or `'time'`. |
+| `traces` | `{ label: string; model?: string; ticks: number; duration?: number }[]` | Compared trace summaries. |
+| `until?` | `number` | End time when time-aligned. |
+| `variables` | `VariableComparison[]` | Shared variables. |
+| `partial` | `{ name: string; labels: string[] }[]` | Variables missing from some traces. |
+| `printed?` | `PrintedComparison` | Aligned printed output. |
 
 ### `VariableComparison`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The variable. |
-| `role?` | `TraceRole` | Its role. |
-| `compared` | `number` | How many ticks, or moments, were compared. |
-| `differing` | `number[]` | The ticks, or times in seconds, where a trace differs from the first. |
-| `differingFor?` | `number` | Aligned by time: for how many seconds. |
-| `changes` | `ValueChange[][]` | For each trace, every change of value. |
-| `sameSequence` | `boolean` | Every trace goes through the same values in the same order. |
-| `worstTickShift` | `number` | The most ticks by which a change is early or late. |
-| `worstTimeShift?` | `number` | The same in seconds. |
+| `name` | `string` | Variable name. |
+| `role?` | `TraceRole` | Variable role. |
+| `compared` | `number` | Ticks or timestamps compared. |
+| `differing` | `number[]` | Differing ticks or timestamps (seconds). |
+| `differingFor?` | `number` | Total differing duration (seconds, time-aligned). |
+| `changes` | `ValueChange[][]` | Value changes per trace. |
+| `sameSequence` | `boolean` | True if all traces visit identical values in order. |
+| `worstTickShift` | `number` | Max tick shift between corresponding changes. |
+| `worstTimeShift?` | `number` | Max shift in seconds. |
 
 ### `ValueChange`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tick` | `number` | The tick of the change. |
-| `time?` | `number` | Its time, when the trace has times. |
-| `value` | `unknown` | The new value. |
+| `tick` | `number` | Tick of change. |
+| `time?` | `number` | Timestamp (seconds), if timed. |
+| `value` | `unknown` | New value. |
 
 ### `Alignment`
 
@@ -431,8 +422,7 @@ function comparisonMarkdown(
 ): string
 ```
 
-The comparison as a Markdown report: what was compared, a summary per variable, every change of the
-variables that differ, and the first ticks that differ.
+Formats a comparison as a Markdown report.
 
 ### `comparisonCsv()`
 
@@ -440,14 +430,14 @@ variables that differ, and the first ticks that differ.
 function comparisonCsv(comparison: TraceComparison): string
 ```
 
-Every change of every shared variable, one row per change, for a spreadsheet.
+Formats shared variable changes as CSV (one row per change).
 
 ### Comparison helpers
 
-| Export | What it is |
+| Export | Purpose |
 | --- | --- |
-| `PrintedComparison` | The printed lines of each trace, lined up like value changes. |
-| `valueOf()` | The value a variable holds at a tick or a time, from its changes. |
-| `sameTraceValue()` | Whether two values of a trace count as the same. |
-| `formatTraceValue()` | A value as a report or a CSV cell writes it. |
-| `printedOf()` | The printed lines per tick, or nothing when no tick printed. |
+| `PrintedComparison` | Aligned printed lines across traces. |
+| `valueOf()` | Variable value at a tick or time from `changes`. |
+| `sameTraceValue()` | Value equality under trace semantics. |
+| `formatTraceValue()` | Formats a value for reports/CSV. |
+| `printedOf()` | Per-tick printed lines, if any. |

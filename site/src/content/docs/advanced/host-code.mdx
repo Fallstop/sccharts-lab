@@ -8,46 +8,28 @@ sidebar:
 import { Chart, Quiz, TryIt, KeyIdeas } from '~components/guide'
 import { Aside } from '@astrojs/starlight/components'
 
-Some things are beyond SCCharts' own language: a function from a C library such as `abs`, a 64-bit
-integer, a helper you have already written in C. For these, a chart can contain **host code**: text in
-the target language, the *host language*, C or Java, that KIELER copies into the program it generates.
-[From chart to C](/advanced/code-generation/) shows what that program looks like.
+To call C or Java library functions, use platform types or link existing helpers, SCCharts lets you embed **host code** pasted straight into the generated target program ([From chart to C](/advanced/code-generation/)).
 
 <Aside type="note" title="What runs where">
-KIELER and SCCharts Lab simulate a chart by compiling it to C (with gcc) or to Java, so host code runs
-there. The playground runs in your browser, which has no C compiler: it draws charts with host code but
-cannot simulate them, so this page shows KIELER's results as tables. Its **C code** tab does give their
-C, host code included, with a `main.c` to build and run it with gcc
-([The playground](/reference/playground/#c-code)). When a [method](/advanced/methods/) can do the job,
-prefer it: methods run wherever the chart runs, the browser included.
+KIELER and SCCharts Lab compile to C (gcc) or Java, so host code executes there. This browser playground has no C compiler: it renders host-code charts and generates their **C code** (with a downloadable `main.c`, see [The playground](/reference/playground/#c-code)), while this page shows KIELER's results as tables. Prefer SCL [methods](/advanced/methods/) whenever possible so charts run everywhere.
 </Aside>
 
 ## Host code in backticks
 
-The bluntest form of host code is text between backticks. KIELER pastes it into the generated code
-unchanged: as an effect it is a statement, inside an expression it is a value.
+Text in backticks is pasted verbatim into generated code (as a statement in an effect, or a value in an expression):
 
 <Chart example="advanced/host-code/backticks" caption="One backtick effect sets `x` in C; one backtick expression computes `y`." />
-
-KIELER's diagram prints host code without its backticks: the label reads `d->x = 42;;` and
-`y = 7 * 6`. The first `;` belongs to the C statement, the second separates the two effects. In
-KIELER's C simulation:
 
 | Tick | State after | `x` | `y` |
 | ---: | --- | ---: | ---: |
 | 1 | Run | 0 | 0 |
 | 2 | Run | 42 | 42 |
 
-In the generated C every variable of the chart is a field of a struct that the code reaches through a
-pointer `d`, so the C statement writes `d->x` (see [From chart to C](/advanced/code-generation/)).
-
-The compiler does not look inside backticks. It cannot see that `` `d->x = 42;` `` writes `x`, so the
-causality checks of [chapter 12](/learn/causality/) do not cover it, and the chart only works with the
-one language the text is written in. Keep backticks for the edges of a system, if you use them at all.
+In generated C, chart variables are fields on `TickData* d`, so the statement writes `d->x`. Because KIELER does not inspect backtick contents, backtick writes bypass [causality checks](/learn/causality/) and tie the chart to one host language.
 
 ## Calling host functions: `extern`
 
-The better way to call a host function is to declare it:
+Declaring external functions lets KIELER track arguments in causality analysis:
 
 <Chart example="advanced/host-code/distance" caption='`extern "abs" abs` makes C’s `abs` callable as `abs(...)`.' />
 
@@ -57,54 +39,25 @@ The better way to call a host function is to declare it:
 | 2 | −6 | 6 |
 | 3 | 7 | 7 |
 
-- `extern "abs" abs` declares a host function: the string is its name in the host language, the second
-  name is what the chart calls it. Call it with parentheses, `abs(position)`. The compiler sees the call
-  and its arguments, so the arguments take part in the causality analysis.
-- One declaration can name the function for each language: `extern @C "abs", @Java "Math.abs" absolute`
-  works in both a C and a Java simulation, provided the C include goes into `#hostcode-c` rather than
-  `#hostcode` ([below](#hostcode-and-its-relatives) says why).
-- `extern abs(position)` inside an expression calls a host function without declaring it first. The
-  KIELER wiki calls this form deprecated.
+- `extern "abs" abs` maps the host symbol `"abs"` to the chart name `abs(...)`.
+- Target both languages with annotations: `extern @C "abs", @Java "Math.abs" absolute` (putting C includes in `#hostcode-c`, [below](#hostcode-and-its-relatives)).
+- Inline `extern abs(position)` without a declaration is deprecated.
 
 <Aside type="caution" title="The C compiler must know the function">
-Without the `#hostcode "#include <stdlib.h>"` line, gcc 14 and later reject the generated code with
-
-```text wrap
-implicit declaration of function ‘abs’ [-Wimplicit-function-declaration]
-```
-
-and KIELER adds `Compiler did not return success (exit value != 0)`. Older versions of gcc only warn,
-and since `abs` is in the C library anyway, the chart runs; include the header all the same. A message
-from gcc means that the chart was fine but the C code generated from it does not compile: look for a
-missing declaration or include.
-
-Forgetting the parentheses is the other classic. With `extern "abs" absolute`, the effect
-`distance = absolute` draws the warning
-
-```text wrap
-You are using an external reference without call syntax. If you want to generate a call, you must add parentheses.
-```
-
-and then gcc fails with `‘absolute’ undeclared (first use in this function)`.
-[Compiler messages](/reference/errors/#you-are-using-an-external-reference-without-call-syntax-if-you-want-to-generate-a-call-you-must-add-parentheses)
-explains both.
+Missing `#include <stdlib.h>` fails gcc 14+ with `implicit declaration of function ‘abs’` (and KIELER's `Compiler did not return success (exit value != 0)`). Omitting call parentheses (`distance = absolute`) warns `You are using an external reference without call syntax. If you want to generate a call, you must add parentheses.` and fails gcc with `‘absolute’ undeclared` ([Compiler messages](/reference/errors/#you-are-using-an-external-reference-without-call-syntax-if-you-want-to-generate-a-call-you-must-add-parentheses)).
 </Aside>
 
 ## `#hostcode` and its relatives
 
-Includes, type definitions and helper functions go into **pragmas**: lines starting with `#` at the top
-of the file, before the first `scchart`. Their strings are pasted at the top of the generated files:
+File-top pragmas (before the first `scchart`) inject includes, typedefs and helpers into generated files:
 
-- `#hostcode "..."`: every generated file, the C header, the C file and the Java file;
-- `#hostcode-c "..."`: the C file only;
-- `#hostcode-c-header "..."`: the C header only;
-- `#hostcode-java "..."`: the Java file only;
-- `#resource "helper.c"`: nothing is pasted; the file is copied next to the generated code, and `.c`
-  files are compiled with it.
+- `#hostcode "..."`: pasted into all generated files (C header, C file, Java file);
+- `#hostcode-c "..."`: C file only;
+- `#hostcode-c-header "..."`: C header only;
+- `#hostcode-java "..."`: Java file only;
+- `#resource "helper.c"`: copies the file alongside generated code and compiles `.c` resources with it.
 
-The C file includes the header, so text in `#hostcode` reaches the C compiler twice. That is harmless
-for `#include` lines and type definitions, but a function defined there is defined twice: gcc says
-`redefinition of ‘clamp’`. Function bodies go into `#hostcode-c`:
+Because the C file includes its header, `#hostcode` reaches C twice: safe for `#include` and `typedef`, but function definitions fail with `redefinition of ‘clamp’`. Put C function bodies in `#hostcode-c` (and avoid C includes in `#hostcode` if also targeting Java):
 
 <Chart example="advanced/host-code/gauge" caption="`clamp` is defined in `#hostcode-c`, declared with `extern` and called like any function." />
 
@@ -115,15 +68,7 @@ for `#include` lines and type definitions, but a function defined there is defin
 | 3 | −7 | 0 |
 | 4 | 42 | 42 |
 
-Open `Gauge` in the playground and its **C code** tab shows `clamp` at the top of `Gauge.c`, and not in
-`Gauge.h`. The `.zip` it downloads builds with gcc: set `d.reading` in its `main.c` to the readings
-above, and it prints the same values of `needle`.
-
-Since `#hostcode` text also lands in the Java file, a C `#include` there breaks the Java version of the
-chart. If a chart must work in both languages, use `#hostcode-c` and `#hostcode-java`.
-
-`#resource` pulls in whole files. A header used by a resource needs its own `#resource` line, or gcc
-will not find it:
+To link external C files, list headers and sources as `#resource` and include the header:
 
 ```sctx
 #resource "scale.h"
@@ -133,8 +78,7 @@ will not find it:
 
 ## Host types
 
-`host "int64" big` declares a variable whose type is a host-language type, written as a string. The C
-compiler has to know the type, so it usually comes with a `typedef` or an `#include` in `#hostcode`:
+`host "int64" big` declares a variable with a host-language type, defined via `#hostcode`:
 
 ```sctx
 #hostcode "typedef long long int64;"
@@ -142,31 +86,16 @@ compiler has to know the type, so it usually comes with a `typedef` or an `#incl
 host "int64" big = `1LL << 40`
 ```
 
-Without the `typedef`, gcc reports `unknown type name ‘int64’`. Host-type variables work in the
-generated code but are not part of the simulator's data pool, so you will not see `big` in a trace.
+Host-type variables compile into `TickData` but are hidden from the simulator's data pool and traces.
 
 ## Strings in the C simulation
 
-One more place where C shows through: KIELER's C code stores a `string` as a C pointer, and `==`
-compares pointers, not text. An input string never equals a literal, whatever it contains. In SCCharts
-Lab gcc warns about it (official KIELER does not show the warning):
-
-```text wrap
-comparison with string literal results in unspecified behavior [-Waddress]
-```
-
-Java simulations compare the text. Use an `int` code or an
-[enum](/advanced/data-types/#enums-names-instead-of-codes) instead of a string when a chart has to
-compare values (see [chapter 5](/learn/variables/#strings-compare-as-pointers)).
+In generated C, `string` is a pointer, so `==` compares addresses rather than text (gcc warns `comparison with string literal results in unspecified behavior [-Waddress]`; Java compares text). Use `int` codes or an [enum](/advanced/data-types/#enums-names-instead-of-codes) instead ([Variables](/learn/variables/#strings-compare-as-pointers)).
 
 ## Try it
 
 <TryIt example="advanced/host-code/gauge" solution="advanced/host-code/gauge-method" title="Clamp it yourself">
-`Gauge` calls a C function, `clamp`, so only a C compiler can run it, and the playground cannot
-simulate it.
-Replace the `#hostcode-c` line and the `extern` declaration with a method of the chart that does the
-same, so that `Gauge` behaves exactly as before and also runs in the playground. Test it with readings
-above 100 and below 0.
+Replace `Gauge`'s `#hostcode-c` and `extern` `clamp` with an SCL method so it simulates directly in the playground with identical behaviour.
 </TryIt>
 
 ## Check your understanding
@@ -176,9 +105,7 @@ above 100 and below 0.
   options={['`static` functions are not allowed in host code', 'The chart calls `twice` from two transitions', 'An `extern` declaration also defines the function', '`#hostcode` text goes into the generated header and the C file, and the C file includes the header']}
   answer={3}
 >
-`#hostcode` is pasted into the header and the C file, and the C file includes the header, so the
-compiler sees the definition twice. Put function definitions into `#hostcode-c`, which goes into the C
-file only.
+`#hostcode` is pasted into both the `.h` and `.c` files, so the `.c` file sees the definition twice. Put C function definitions in `#hostcode-c`.
 </Quiz>
 
 <Quiz
@@ -186,22 +113,14 @@ file only.
   options={['It works: KIELER adds the parentheses', 'KIELER warns that the call syntax is missing, and then gcc fails', 'KIELER rejects the chart before it generates any code', '`distance` gets the address of the function']}
   answer={1}
 >
-Without parentheses the name is not a call. KIELER only warns that the external reference is used
-without call syntax and generates the code anyway, and then gcc fails:
-`‘absolute’ undeclared (first use in this function)`. Write the call, `absolute(x)`.
+KIELER warns about missing call syntax and still emits C, which then fails gcc (`‘absolute’ undeclared`). Write `absolute(x)`.
 </Quiz>
 
 <KeyIdeas>
-- Host code is C or Java text that KIELER copies into the generated program. It needs a C compiler, so
-  the playground draws such a chart and gives its C code, but cannot run it. Prefer a method when one
-  can do the job.
-- The compiler does not look inside backticks, so it cannot see what they read or write.
-- Declare host functions with `extern "name" localName` and call them with parentheses.
-- `#hostcode` text goes into every generated file, function definitions into `#hostcode-c`, and
-  `#resource` copies whole files next to the generated code.
-- A host type such as `host "int64"` needs its definition in `#hostcode`, and it is not in the data pool.
-- In KIELER's C code, strings compare as pointers.
+- Host code embeds raw C or Java into generated files (drawable and downloadable as C in the playground, executable with gcc/Java); prefer SCL methods when possible.
+- Backtick snippets bypass causality checks; prefer `extern "hostName" localName` called with parentheses.
+- Put `#include`/`typedef` in `#hostcode` (or language-specific variants), C function bodies in `#hostcode-c`, and external files in `#resource`.
+- `host "Type"` declares host-typed variables (excluded from traces); C strings compare as pointers.
 </KeyIdeas>
 
-Next, [From chart to C](/advanced/code-generation/): what the compiler generates from a chart, and how
-a main loop on a microcontroller drives it.
+Next, [From chart to C](/advanced/code-generation/): inspecting generated C/Java code and driving it from a microcontroller loop.

@@ -7,132 +7,66 @@ sidebar:
 
 import { Chart, Sim, Predict, Quiz, TryIt, KeyIdeas } from '~components/guide'
 
-Transitions and actions say *when* something happens. Some computations are easier to write as a few
-lines of code: a formula with several cases, a loop over an array. For these SCCharts has **methods**
-and **code effects**. Both are written in SCL, the *Sequentially Constructive Language*, SCCharts' own
-small imperative language. It looks like C, KIELER compiles it together with the chart, and it runs
-wherever the chart runs, this site included.
-
-This chapter covers methods and code effects, the statements they are made of and what KIELER
-compiles them into, then `print` and random numbers, which belong to SCCharts too. Code written in C
-or Java itself, *host code*, has a chapter of its own: [Host code](/advanced/host-code/).
+For multi-branch formulas or array loops, SCCharts provides **methods** and **code effects** written in SCL (*Sequentially Constructive Language*). SCL compiles with the chart and runs everywhere, including this browser (unlike C/Java [Host code](/advanced/host-code/)).
 
 ## Methods
 
-A **method** is a small function that belongs to the chart. It can return a value, take parameters,
-and read and write the chart's variables:
+Declare methods alongside the chart's variables before its states:
 
 <Sim example="advanced/methods/methods" caption="`percent` and `tooHot` run within the tick, as if their bodies were written into the transition." />
 
-- `method int percent(int v) { ... }` declares a method that takes an `int` and returns one. A method
-  can take several parameters (`method int clampTo(int v, int lo, int hi)`); leave the return type out
-  (or write `void`) for a method that returns nothing. Declare methods with the chart's variables,
-  before its states.
-- A body holds local declarations, assignments, calls, `if` / `else`, `for` and `while` loops and
-  `return`; [Statements](#statements) below shows each of them. A call runs the whole body within
-  the tick.
-- Every path through a method with a return type must end in a `return`. Without any, KIELER reports
-  `The method does not return any value!`; a method that returns on some paths only compiles, but
-  breaks KIELER's simulation when it ends without one. A `return` in a method without a return type
-  gives
-
-  ```text wrap
-  Return statement is used but no return type is declared in method signature.
-  ```
-
-- Call methods in triggers (`if tooHot(reading) ...`), in effects, in actions and in dataflow equations.
-- Treat parameters as read-only. When a method needs to change a value it was given, copy the
-  parameter into a local variable and change that; [Don't assign to a
-  parameter](#dont-assign-to-a-parameter) below shows why.
-- Methods inside a [class](/advanced/data-types/#classes-data-with-its-own-methods) are written
-  without the keyword `method`.
+- Syntax: `method int percent(int v) { ... }` (omit the return type or write `void` for no return value; inside a [class](/advanced/data-types/#classes-data-with-its-own-methods), omit `method`).
+- Call methods in triggers, effects, actions and dataflow equations; the entire body runs within that tick, and can read/write chart variables and use [`pre()`](/learn/pre/).
+- Every path in a non-`void` method must `return` (missing returns give `The method does not return any value!` or break simulation; returning from a `void` method gives `Return statement is used but no return type is declared in method signature.`).
+- Treat parameters as read-only ([below](#dont-assign-to-a-parameter)).
 
 ## Code effects
 
-For a few statements that are used only once, a **code effect** saves declaring a method: a block in
-braces in place of an effect, `do { a++; b = a * 2 } go to S`, or in an action, `entry do { ... }`. Its
-statements run one after another, in the same tick, like the body of a method without parameters (only
-`return` is not allowed: `Return statements can only be used in method bodies.`):
+Use a braced block directly as an effect (`do { a++; b = a * 2 } go to S`) or action (`entry do { ... }`) for one-off sequential statements within a tick (including `pre()`; `return` is forbidden: `Return statements can only be used in method bodies.`):
 
 <Sim example="advanced/methods/thermostat" caption="Between 18 and 22 degrees neither branch changes `heater`, so the thermostat keeps what it did last (ticks 3 and 5)." />
 
-An `if` takes braces on both branches, and the condition is usually written in parentheses, as in C.
-There is no `else if`: `} else if (...) {` gives `missing '{' at 'if'`. Nest the second `if` inside
-`else { ... }`, as `Thermostat` does.
+Both `if` and `else` require braces, and SCL has no `else if` (`missing '{' at 'if'`): nest the second `if` inside `else { ... }`.
 
 ## Statements
 
-Method bodies and code effects use the same statements. Besides assignments, calls and `if`, they
-have `for` and `while` loops and local variables, and a rule for semicolons that is not C's.
+Method bodies and code effects share the same statement rules.
 
 ### `for` loops
 
 <Sim example="advanced/methods/average" view="code" caption="`sum()` adds up the four elements of `samples` in one call: four passes of the loop, all within the tick." />
 
-`for (int i = 0; i < 4; i++) { ... }` is C's `for` loop: a counter declared in the loop's head, a
-condition tested before each pass, and a step. The braces are required, even for a single statement:
-`for (...) a++` gives `missing '{' at 'a'`. Declare the counter in the loop's head:
-`for (i = 0; ...)` with a variable `i` of the chart passes KIELER's checks, but its C code does not
-compile (`‘i’ undeclared (first use in this function)`). A loop is a way of computing a value within
-one tick, not a way of waiting: all its passes happen in the tick the method is called. To spread work
-over ticks, use states.
+`for (int i = 0; i < 4; i++) { ... }` requires braces even for one statement (`missing '{' at 'a'`) and must declare the counter in the loop header (reusing a chart variable fails in C). Loops compute within a single tick; use states to span multiple ticks.
 
 ### `while` loops
 
 <Sim example="advanced/methods/digits" view="code" caption="`countDigits` divides by 10 until one digit is left. 12345 takes four passes in tick 3." />
 
-A `while` loop runs as long as its condition holds, again within the one tick, so make sure it ends:
-the tick cannot finish before the loop does. `countDigits` copies its parameter `v` into the local
-variable `rest` and divides that, since a method should not change its parameters (see [Don't assign
-to a parameter](#dont-assign-to-a-parameter) below).
+`while` loops run to completion within one tick, so ensure termination. Notice `countDigits` copies parameter `v` into local `rest` before modifying it.
 
 ### Local variables
 
-A declaration at the start of a block declares a variable that exists only in that block. A block is
-a method body, a code effect, a branch of an `if`, or the body of a loop:
+Declarations at the top of any block (method, code effect, `if`/`else` branch, loop or inner `{ ... }`) are scoped to that block, shadow same-named chart variables, and do not appear in traces:
 
 <Sim example="advanced/methods/swap" caption="The code effect keeps `a` in its own variable `t` while it swaps `a` and `b`." />
 
-The diagram's label reads `int t = aa = b`: KIELER's diagrams print a declaration in a code effect
-without anything between it and the next statement. The code is `int t = a`, then `a = b;`.
-
-- Declarations come first. A declaration after a statement of the same block is a syntax error:
-  `a = b; int t = a` gives `mismatched input 'int' expecting '}'` in a code effect and
-  `missing '}' at 'int'` in a method body. If you need a variable halfway
-  through, open a new block there: a block in braces is a statement too, with its own declarations
-  at its top.
-- A local variable is not visible after its block: a `tmp` declared in a branch of an `if` is unknown
-  after the branch (`Couldn't resolve reference to ValuedObject 'tmp'.`).
-- A local may have the name of one of the chart's variables. Inside the block it hides that
-  variable: the chart's variable keeps its value.
-- Local variables are not part of the data pool, so they never appear in a trace.
+Declarations must precede all statements in their block (`mismatched input 'int' expecting '}'` or `missing '}' at 'int'`). (KIELER's diagram runs declarations and the next statement together visually, e.g. `int t = aa = b`.)
 
 ### Semicolons
 
-KIELER's rule is short: **an assignment that is followed by another statement in the same block ends
-with `;`**. That includes `x++` and `x += 2`, and an assignment just before `return`. A line break is
-not enough:
+**Every assignment followed by another statement in the same block must end with `;`** (including `x++`, `x += 2`, or an assignment before `return`):
 
 <Chart example="advanced/methods/missing-semicolon" view="code" caption="`a = b` on line 8 is followed by another statement, so it needs a semicolon." />
 
-Nothing else needs one:
+- Declarations, calls (`inc()`, `print(...)`) and `if`/`for`/`while` blocks do not need `;`.
+- The last statement in a block needs no `;` (though one is allowed).
+- `return` forbids `;` (`extraneous input ';' expecting '}'`).
 
-- declarations (`int t = a`), calls (`inc()`, `print("a")`) and `if`, `for` and `while` blocks may be
-  followed by another statement without `;`;
-- the last statement of a block needs none, though a `;` there is allowed;
-- `return` takes none at all: `return v;` gives `extraneous input ';' expecting '}'`.
-
-`Swap` above follows the rule exactly: none after the declaration, one after each assignment but the
-last. If in doubt, end every assignment with `;`; that is always accepted. Effects on a transition
-follow their own rule: they are separated by `;`, with none after the last one
-(see [`Missing Semicolon`](/reference/errors/#missing-semicolon)).
+When unsure, end every assignment with `;`. (Transition effects are separated by `;` with none at the end; see [`Missing Semicolon`](/reference/errors/#missing-semicolon).)
 
 ## What KIELER makes of a method
 
-KIELER's netlist compiler inlines a method that is short, has no loop and calls no other method:
-`shown = percent(reading)` becomes the statements of `percent`, with `reading` in place of `v`, as if
-you had written them into the transition. Any other method, and a code effect with a loop, it keeps as
-a C function. For `sum()` in [`for` loops](#for-loops) above, the generated C code has
+KIELER inlines short, loop-free methods without nested calls straight into transitions, and generates C functions for methods/blocks containing loops (such as `Average_sum(TickData* d)`):
 
 ```c
 int Average_sum(TickData* d) {
@@ -145,32 +79,15 @@ int Average_sum(TickData* d) {
 }
 ```
 
-and the transition calls `d->total = Average_sum(d);`. Mostly you see the difference only in the
-generated code, and in warnings such as
-
-```text wrap
-ValuedObject with name _fn0_percent_v is contained in the model but not in VariableStore.
-```
-
-which KIELER lists for the parameters and local variables of methods, and for the names of `extern`
-functions. They are harmless. Two things, though, depend on how a method is compiled, and one thing no
-method can do.
+Harmless `ValuedObject with name _fn0_percent_v is contained in the model but not in VariableStore.` warnings appear for parameters, locals and `extern` names. Three constraints follow from this compilation model:
 
 ### No variable called `d`
 
-Inside such a C function, `d` is the pointer to the chart's `TickData`, through which the generated
-code reaches the chart's variables (see [From chart to C](/advanced/code-generation/)). So in a method
-or code effect that becomes a C function, no parameter or local variable may be called `d`. gcc
-rejects the generated code: a parameter gives `conflicting types for ‘d’`, a local variable
-`‘d’ redeclared as different kind of symbol` (the KIELER VS Code extension shows only
-`Compiler did not return success (exit value != 0)`). An inlined method is not affected, but a method
-stops being inlined as soon as it gets a loop, so it is simplest never to call a variable `d`.
+Generated C functions reserve `d` for the `TickData*` pointer ([From chart to C](/advanced/code-generation/)). Naming a parameter or local `d` breaks gcc (`conflicting types for ‘d’` / `‘d’ redeclared as different kind of symbol`). Never name variables `d`.
 
 ### Don't assign to a parameter
 
-The second concerns the parameters of inlined methods. `Zap` passes its output `o` to a method that
-sets its parameter to 0 before it returns. Predict `o` and `r` after tick 2, check, then open the
-explanation.
+Predict `o` and `r` after tick 2 when `zap(o)` assigns `v = 0`:
 
 <Predict
   example="advanced/methods/zap"
@@ -181,96 +98,46 @@ explanation.
 <details>
 <summary>Explanation</summary>
 
-`r` is 1, and `o` is 0, not 5. KIELER inlines `zap`: the call becomes the method's statements, with the
-argument in place of the parameter. So `v = 0` is carried out as `o = 0`, and the method has changed the
-variable it was given. KIELER says nothing about it beyond the harmless VariableStore warning.
+`r` is 1 and `o` becomes 0. Because KIELER inlines `zap` by substituting `o` for `v`, `v = 0` mutates the caller's `o`.
 
 </details>
 
-With a number or an expression as the argument, `zap(3)` or `zap(o + 1)`, there is no variable to put
-in place of `v`, and the compiler fails: SCCharts Lab reports
-[`The compiler failed during compilation setup.`](/reference/errors/#the-compiler-failed-during-compilation-setup),
-and in the KIELER VS Code extension the compilation never finishes. A method with a loop is a C
-function and gets a copy of its argument, so there the same assignment changes nothing outside.
-
-So whether an assignment to a parameter changes the caller's variable, breaks the compiler or does
-nothing depends on how KIELER compiles the method. Don't depend on any of it: when a method needs to
-change a value it was given, copy the parameter into a local variable first, as `countDigits` does.
+Passing a literal or expression (`zap(3)`) to an inlined method that assigns its parameter crashes compilation ([`The compiler failed during compilation setup.`](/reference/errors/#the-compiler-failed-during-compilation-setup)), whereas a non-inlined looping method gets a copy by value. Always copy parameters into locals before modifying them.
 
 ### No recursion
 
-A method cannot call itself, neither directly nor through another method. Before KIELER generates any
-code it works out what every transition reads and writes, and for that it follows each call into the
-method it calls. With a method that calls itself this never comes to an end: SCCharts Lab reports
-[`The compiler ran out of stack space during Dependency.`](/reference/errors/#the-compiler-ran-out-of-stack-space-during-dependency),
-and in the KIELER VS Code extension the compilation never finishes. Write the repetition as a
-[loop](#for-loops) instead. A recursive method that nothing calls is harmless.
+Recursive methods (direct or mutual) cause KIELER's dependency analyser to overflow the stack ([`The compiler ran out of stack space during Dependency.`](/reference/errors/#the-compiler-ran-out-of-stack-space-during-dependency)). Use a [loop](#for-loops) instead.
 
 ## `print`
 
-`print` writes text to the simulation's console. It is part of SCCharts, not host code, so it works in
-every simulation:
+`print` writes to the simulation console in every environment (the playground's **Console** tab, SCCharts Lab's **SCCharts Printed** output, and tick summaries here; not shown in KIELER's VS Code extension):
 
 <Sim example="advanced/methods/report" caption="Each tick from tick 2 prints `level is` and the current level; the printed text is not in the trace." />
 
-KIELER turns `print("level is", level)` into a C `printf` with one conversion per argument:
-
-- the arguments are joined with **single spaces**, and **no newline** is added, so two prints in one
-  tick run together: `print("a", 1); print("b")` prints `a 1b`;
-- an `int` prints in decimal, a `bool` as `1` or `0`, a `float` with six decimals (`1.500000`), a string
-  as it is;
-- a `\n` inside a print string breaks the generated C (`missing terminating " character`).
-
-`print` changes no variable, so its text never appears in the trace. This site's simulations list it in
-their description of each tick, and the playground's **Console** tab shows every line with the tick that
-printed it. SCCharts Lab shows it in the trace drawer and in its **SCCharts Printed** output. KIELER
-prints it to the console of the simulation process, which KIELER's VS Code extension does not show.
+KIELER compiles `print` to C `printf`: arguments are separated by single spaces with **no trailing newline** (`bool` prints as `1`/`0`, `float` to six decimals), and embedded `\n` breaks generated C (`missing terminating " character`).
 
 ## Random numbers
 
-`random()` returns a `float` between 0 and 1:
+`random()` returns a `float` in `[0, 1)`:
 
 <Sim example="advanced/methods/dice" caption="`face = r * 6 + 1` turns the number into a die roll; assigning a float to an `int` cuts off the fraction." />
 
-KIELER's C simulation computes `random()` with C's `rand()`, which it never seeds. So every run produces
-the same numbers, one for each call, in the order the calls happen. (A `random()` in a trigger is called
-in every tick, even while its state is not active: KIELER's C code computes every trigger in every
-tick.) With the GNU C library, which Linux
-uses, they are 0.840, 0.394, 0.783, ..., and this site's simulator produces the same sequence. Other
-systems' C libraries have their own `rand()`, so in SCCharts Lab on Windows or a Mac the numbers may
-well differ ([How this guide is checked](/reference/about/#random-numbers)). Either way, the sequence
-makes simulations reproducible, which is useful for testing, but it is not randomness.
+KIELER calls C's unseeded `rand()`, giving the same reproducible sequence every run (on glibc/Linux and this site: `0.840, 0.394, 0.783, ...`; other platforms' `rand()` may differ, see [How this guide is checked](/reference/about/#random-numbers)). Note that `random()` in a trigger is evaluated every tick even when its state is inactive.
 
-`randomize()` is meant to seed the generator from the time of day, so that runs differ. In what KIELER
-runs unconditionally in tick 1 (an entry action of the chart or of an initial state, or an immediate
-transition without a trigger taken then) it does not even compile: KIELER's netlist compiler moves it
-into the reset code and writes it out as `null`, and gcc reports
-`‘null’ undeclared (first use in this function)`. Anywhere else, even on a triggered transition in
-tick 1 (`immediate if start do randomize()`), it seeds the generator, and the runs are no longer
-reproducible, provided gcc knows `srand`: KIELER includes `<stdlib.h>` itself only for
-`random()`. Without it, gcc 14 and later reject the generated code with
-`implicit declaration of function ‘srand’`; older versions only warn, and the chart runs.
-Either way, `#hostcode "#include <stdlib.h>"` fixes it.
+`randomize()` seeds glibc's generator via `srand(time(NULL))` from the clock in whole seconds, matching KIELER (so two calls in the same second produce the same sequence, as seen in ticks 3 and 5 below; guided tours replay KIELER's recorded seed, while taking over uses your clock):
 
 <Sim example="advanced/methods/dice-reseeded" caption="`shake` calls `randomize()`. The tour is a run KIELER recorded; take over, and the numbers come from your own clock." />
 
-KIELER's C code seeds with `srand(time(NULL))`: the time of day in whole seconds. Two `randomize()` calls
-within the same second therefore start the same sequence twice, which is what ticks 3 and 5 of the
-recorded run show. The simulator on this site seeds the same way, from your computer's clock, so its
-numbers differ from run to run as KIELER's do. The guided tour is the exception: it replays the run
-KIELER recorded, with the second KIELER's clock showed at the time.
+Two `randomize()` gotchas in KIELER: never run it unconditionally in tick 1 (KIELER emits `null`, failing gcc), and add `#hostcode "#include <stdlib.h>"` for gcc 14+ when calling `randomize()` without `random()`.
 
 ## Try it
 
 <TryIt example="advanced/methods/sign-start" solution="advanced/methods/sign-solution" title="A sign method">
-Write a method `int sign(int v)` that returns −1 for a negative `v`, 1 for a positive one and 0 for
-zero, and use it to set `s` from `value` in every tick after the first. Remember KIELER's rules for
-`return` and `else`.
+Write `method int sign(int v)` returning −1, 0 or 1 and assign `s = sign(value)` in every tick after the first. Mind SCL's `return` and `else` rules.
 </TryIt>
 
 <TryIt example="advanced/methods/above-start" solution="advanced/methods/above-solution" title="Count the high samples">
-Write a method `int countAbove(int t)` that counts how many of the four `samples` are greater than `t`,
-with a `for` loop, and use it to set `high` from `threshold` in every tick after the first.
+Write `method int countAbove(int t)` using a `for` loop over `samples` and assign `high = countAbove(threshold)` in every tick after the first.
 </TryIt>
 
 ## Check your understanding
@@ -280,8 +147,7 @@ with a `for` loop, and use it to set `high` from `threshold` in every tick after
   options={['`ready 1 3`', '`ready true 3`', '`ready, true, 3`', '`readytrue3` and a newline']}
   answer={0}
 >
-`print` joins its arguments with single spaces and adds no newline. A `bool` is printed as a number,
-`1` for true, so the text is `ready 1 3`.
+`print` space-separates arguments without a newline and prints `bool` as `1`/`0`, producing `ready 1 3`.
 </Quiz>
 
 <Quiz
@@ -289,22 +155,15 @@ with a `for` loop, and use it to set `high` from `threshold` in every tick after
   options={['`{ a = 1 b = 2 }`', '`{ a = 1; b = 2 }`', '`{ a = b; int t = a; b = t }`', '`{ if (x > 0) { a = 1 } else if (x < 0) { a = 2 } }`']}
   answer={1}
 >
-An assignment followed by another statement needs a semicolon, so the first is rejected with
-`Missing Semicolon`. The third declares `t` after a statement; declarations must come first in a
-block. The fourth uses `else if`, which SCL does not have: nest the second `if` inside `else { ... }`.
+Assignments before another statement need `;`, declarations must come first in a block, and SCL has no `else if`.
 </Quiz>
 
 <KeyIdeas>
-- Methods and code effects are written in SCL, SCCharts' own statement language. They run within the
-  tick, wherever the chart runs, this site included.
-- SCL is close to C, but an assignment followed by another statement needs `;`, `return` takes none,
-  there is no `else if`, and declarations come first in each block.
-- `for` and `while` loops run all their passes within one tick: they compute, they never wait.
-- KIELER inlines short methods into the transitions that call them, so don't assign to a parameter:
-  copy it into a local variable.
-- `print` joins its arguments with spaces and adds no newline; `random()` gives the same sequence in
-  every run.
+- Methods and code effects use SCL, run within one tick (including `pre()`), and work everywhere.
+- Assignments followed by another statement need `;`; `return` takes none; declarations come first; no `else if`.
+- `for` and `while` loops execute all iterations within one tick.
+- Never name a parameter/local `d`, never assign to parameters (inlining mutates the caller's argument), and never recurse.
+- `print` space-joins without newlines; `random()` is unseeded and reproducible; `randomize()` seeds glibc's generator in whole seconds.
 </KeyIdeas>
 
-Next, [Enums, structs and classes](/advanced/data-types/): names for the values of a mode, records of
-related variables, and data that comes with its own methods.
+Next, [Enums, structs and classes](/advanced/data-types/): named modes, records and data with methods.

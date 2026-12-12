@@ -8,10 +8,7 @@ sidebar:
 import { Chart, Sim, Predict, Quiz, TryIt, KeyIdeas } from '~components/guide'
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components'
 
-A simulator is where a chart is developed; a device is where it runs. There the chart is ordinary code:
-KIELER compiles it into a handful of C functions (or a Java class) that your program calls once per
-tick. This chapter looks at real output from KIELER's compiler, shows how a main loop on a
-microcontroller drives it, and compares KIELER's two code generators.
+On an [embedded system](https://en.wikipedia.org/wiki/Embedded_system), KIELER compiles a chart into a small set of C functions (or a Java class) called once per tick. This chapter inspects that output, shows how a microcontroller loop drives it, and compares KIELER's two code generators.
 
 ## Getting the code
 
@@ -20,11 +17,9 @@ microcontroller drives it, and compares KIELER's two code generators.
 
 <Steps>
 
-1. Open the chart and press **Code** in the toolbar above the diagram preview (or use
-   **SCCharts: Generate Code...** from the Command Palette, or the icon in the editor's title bar).
-2. Choose **C**, **Java**, or **C and Java**. The generated files open as read-only tabs.
-3. Keep them with **Save Generated File As...** for one file, or **Save All Generated Files...** for
-   the whole set, headers included.
+1. Open the chart and click **Code** above the diagram (or run **SCCharts: Generate Code...**).
+2. Choose **C**, **Java**, or **C and Java** to open read-only generated tabs.
+3. Save with **Save Generated File As...** or **Save All Generated Files...**.
 
 </Steps>
 
@@ -33,37 +28,24 @@ microcontroller drives it, and compares KIELER's two code generators.
 
 <Steps>
 
-1. Open the chart in the [playground](/playground/): each chart on this page has an **Open in the
-   playground** link.
-2. Show the **C code** tab in the panel under the editor. It shows the header and the C file, and
-   **Interface** lists which field of the struct is which variable of the chart.
-3. **Download .zip** gives both files and a `main.c` that runs the chart; its first comment is the
-   gcc command that builds it.
+1. Open any chart in the [playground](/playground/).
+2. Open the **C code** tab to view the header, C file and **Interface** mapping.
+3. Click **Download .zip** for both files plus a ready-to-build `main.c`.
 
 </Steps>
 
 </TabItem>
 </Tabs>
 
-Both use KIELER's netlist-based compilation, the compiler behind the netlist-based simulation that this
-guide uses throughout. They generate source code only: compiling it, and linking it with the rest of
-your program, is up to your own build, for which the playground's `main.c` is a start. In the KIELER
-tools, compiling the chart with the system "Netlist-based Compilation (C)" gives the same files as
-SCCharts Lab's **Code** button. The playground generates C only, not Java; how it is checked against
-KIELER is in [How this guide is checked](/reference/about/#the-c-code).
+Both use KIELER's default **netlist-based** compiler ([How this guide is checked](/reference/about/#the-c-code)); the playground generates C only.
 
 ## What the compiler generates
 
-Take the two-state toggle from [Thinking in ticks](/learn/ticks/):
+Take the toggle chart from [Thinking in ticks](/learn/ticks/):
 
 <Chart example="advanced/code-generation/toggle" caption="Each press of `button` switches `light`." />
 
-KIELER generates a header and a C file. This is its output for this chart, without the comment
-at the top of each file that says KIELER generated it, and without the header's include guard
-(`#ifndef TOGGLE_H` ... `#endif`). SCCharts Lab and the KIELER VS Code extension generate exactly
-this code for it, and so do the other listings on this page; for other charts the numbers in the `_g`
-names may differ. The playground's code computes the same values with the same fields and functions,
-but numbers its guards and orders some statements in its own way:
+KIELER generates `Toggle.h` and `Toggle.c` (include guards omitted; the playground computes identical values with its own guard numbering):
 
 ```c
 /* Toggle.h */
@@ -122,73 +104,39 @@ void tick(TickData* d) {
 }
 ```
 
-The pieces:
+- **`TickData`** holds all chart state (`bool` → `char`, `int` → `int`, `float` → `double`, state-local variables → `_<Chart>_local_<name>`, plus `_`-prefixed compiler guards).
+- **`reset(d)`** initialises outputs/locals and sets `_GO = 1` for tick 1 (leaving uninitialised inputs untouched).
+- **`tick(d)`** calls `logic(d)`, latches state flags (`_pg*`) for the next tick, and clears `_GO`. `_TERM` becomes 1 when the chart terminates.
 
-- **`TickData`** holds the whole state of the chart: one field for each input, output and local
-  variable, and the compiler's bookkeeping in fields that start with `_`. Inputs, outputs and the
-  chart's own locals keep their names; a local declared inside a state is renamed
-  `_<Chart>_local_<name>` (`seconds` in a chart `ResumeLocals` becomes `_ResumeLocals_local_seconds`). A
-  `bool` becomes a C `char`, an `int` an `int`, a `float` a `double`.
-- **`reset(d)`** prepares a fresh run: it gives variables their initial values (`light = 0`) and sets
-  `_GO`, which is true only in the first tick. Inputs declared without an initial value, like
-  `button`, are left alone.
-- **`tick(d)`** performs one reaction. It calls `logic(d)` and then saves what the next tick needs to
-  remember. You call `tick`; `logic` is its helper.
-- **`_TERM`** is set by a tick in which the chart terminates (here it never does).
-
-Inside `logic` there are no states, no loops and no jumps. The netlist compiler has turned the chart into
-straight-line code: `_pg6` and `_pg5` remember whether `Off` and `On` were active at the end of the
-previous tick, the `_g` variables are the conditions ("guards") for this tick, and each effect sits
-behind the guard of its transition. `d->light = 1` runs exactly when `Off` was active and `button` is
-true. The order of the statements is the schedule that the compiler worked out from the causality rules
-of [chapter 12](/learn/causality/).
+Like a hardware [netlist](https://en.wikipedia.org/wiki/Netlist), `logic` is straight-line code with no loops or jumps: `_pg5`/`_pg6` remember previous active states, `_g*` are this tick's transition guards, and statements follow the causality schedule from [Causality](/learn/causality/).
 
 ## A main loop
-
-Your program owns the `TickData` and drives it. On a microcontroller the loop has four steps:
 
 ```c title="main.c"
 #include "Toggle.h"
 
-static TickData d;          /* static: it starts zeroed */
+static TickData d;          /* zero-initialised */
 
 int main(void) {
-    reset(&d);              /* once, before the first tick */
+    reset(&d);              /* once, before tick 1 */
     for (;;) {
-        d.button = read_button();   /* 1. sample the inputs */
-        tick(&d);                   /* 2. one reaction */
-        write_light(d.light);       /* 3. drive the outputs */
-        wait_for_next_tick();       /* 4. e.g. every 10 ms */
+        d.button = read_button();   /* 1. sample inputs */
+        tick(&d);                   /* 2. run one tick */
+        write_light(d.light);       /* 3. drive outputs */
+        wait_for_next_tick();       /* 4. e.g. 10 ms period */
     }
 }
 ```
 
-`read_button`, `write_light` and `wait_for_next_tick` stand for whatever your platform provides. The
-rules behind the loop:
-
-- **Call `reset` once, before the first `tick`.** It leaves inputs without an initial value alone, so
-  start from a zeroed struct (a `static` or global variable is zeroed in C) or set every input before
-  the first tick.
-- **Write the inputs before every tick.** The struct keeps its values between ticks, so an input you do
-  not write keeps its old value. That is exactly why inputs "persist" in KIELER's simulator: its own
-  main loop keeps one global `TickData`, writes into it only the inputs you changed, calls `tick`, and
-  reports the struct.
-- **An event lasts one tick.** If the hardware reports a button press as an interrupt, set the input in
-  the next tick and clear it after that tick. A chart written for pulses misbehaves when the input
-  stays true.
-- **A tick must finish before the next one is due.** The synchronous model assumes that a reaction takes
-  no time; on the device that means the worst-case time of `tick` must be shorter than the tick period.
+- Call `reset(&d)` once on a zeroed struct (or set every input before tick 1).
+- `TickData` persists between ticks, so unwritten inputs keep their last value (the exact reason inputs persist in KIELER's simulator). Clear one-tick interrupt events after handing them to `tick`.
+- For real-time soundness, `tick`'s [worst-case execution time](https://en.wikipedia.org/wiki/Worst-case_execution_time) (WCET) must stay shorter than the tick period.
 
 ### Signals in TickData
 
-A signal's presence lasts one tick, so it matters who sets it and who clears it. Here is a variant of
-the doorbell from [Signals](/learn/signals/), with an input signal, a pure output signal and a valued
-output signal that counts the rings:
+Here is a doorbell with an input signal, a pure output signal and a valued output signal ([Signals](/learn/signals/)):
 
 <Sim example="advanced/code-generation/doorbell" caption="`chime` and `rings` are present in the ticks in which `button` is; in between, `rings` is absent but keeps its value." />
-
-KIELER's `TickData` for it starts with the chart's own fields (the compiler's bookkeeping, the fields
-starting with `_`, left out here):
 
 ```c
 typedef struct {
@@ -202,151 +150,38 @@ typedef struct {
 } TickData;
 ```
 
-- A pure signal, input or output, is one `char`: 1 while it is present, 0 while it is absent
-  (`button`, `chime`).
-- A valued signal has three fields: its presence (`rings`), its value (`rings_val`, what `val(rings)`
-  reads), and `rings_curval`, which collects the value emitted in the tick (combined, for a signal with
-  a combine function) before it is copied into `rings_val`. Read `rings_val`; `rings_curval` is the
-  compiler's.
-
-The output signals are reset by the chart itself. `logic` starts every tick by marking them absent,
-and an emission sets them again:
+- Pure signals are a `char` presence flag (`1`/`0`). Valued signals add `_val` (readable value, persistent across ticks) and `_curval` (internal accumulator for the tick's emissions).
+- `logic` clears output signal presence (`d->chime = 0; d->rings = 0;`) at the start of every tick, sets them on emission, and copies `_curval` to `_val` without ever clearing `_val`.
+- Input signals are never cleared by generated code; your loop must clear them after one tick:
 
 ```c
-void logic(TickData* d) {
-  d->chime = 0;
-  d->rings = 0;
-  /* ... */
-  if (d->_g4) {
-    d->count++;
-    d->chime |= 1;
-    d->rings_curval = d->count;
-    d->rings |= 1;
-  }
-  /* ... */
-  if (d->_g13) {
-    d->rings_val = d->rings_curval;
-  }
-  /* ... */
-}
-```
+static volatile char pressed;  /* set by interrupt */
 
-So after the tick that emits `chime`, `d.chime` is 1 until you call `tick` again. That next tick clears
-it at its start, and if nothing emits `chime` in it, `d.chime` is 0 when `tick` returns: in the
-simulation above, `chime` is present in tick 2 and absent in tick 3. Nothing ever clears `rings_val`:
-after tick 3 it still holds 1, the value of the last emission, while `rings` says that the signal is
-absent.
-
-Input signals are the other way round: the generated code never writes `button`, so your loop sets it
-for the tick in which the event happened and clears it for the ticks after. If it does not, the chart
-sees the button as present in every tick, as in tick 5 above, where it was never released. For a press
-that an interrupt reports, keep a flag and hand it to one tick:
-
-```c
-static volatile char pressed;  /* set by the interrupt */
-
-/* in the main loop: */
-d.button = pressed;  /* 1 if pressed since the last tick */
-pressed = 0;         /* so that each press lasts one tick */
+d.button = pressed;
+pressed = 0;
 tick(&d);
 if (d.chime) ring_chime();
 if (d.rings) show_count(d.rings_val);
 ```
 
-Test an output signal's presence field to see whether it was emitted in this tick, and read a valued
-signal's `_val` field for its value, which stays readable after the signal is absent again.
-
 ### Charts with clocks
 
-For a chart with clocks (see [Time](/advanced/time/)) the struct also holds the clocks and the two
-generated variables, as `double`s. For the [stair light](/advanced/time/#resetting-a-clock) they are:
-
-```c
-  double t;
-  double deltaT;
-  double sleepT;
-```
-
-On a fixed tick, set `d.deltaT` to the period (say 10) before every `tick` and ignore `sleepT`. With
-dynamic ticks, measure the time since the previous tick, store it in `d.deltaT`, call `tick`, and then
-sleep until an input changes or `d.sleepT` has passed, whichever comes first.
+Timed charts ([Time](/advanced/time/)) add `double` fields `deltaT`, `sleepT` and each clock (`t`) to `TickData`. Fixed-tick loops write a constant `d.deltaT` and ignore `sleepT`; dynamic-tick loops measure elapsed time into `d.deltaT`, call `tick(&d)`, and sleep until an input arrives or `d.sleepT` elapses.
 
 ## Java
 
-The Java code generator produces one class with the same parts: the variables as public fields, and
-`reset()` and `tick()` as methods.
-
-```java
-public class Toggle {
-
-  public boolean button;
-  public boolean light;
-  public boolean _g2;
-  /* ... the other bookkeeping fields ... */
-
-  public void reset() {
-    _GO = true;
-    _TERM = false;
-    light = false;
-    _pg5 = false;
-    _pg6 = false;
-  }
-  /* logic() and tick() as in C */
-}
-```
-
-A chart without host code behaves the same in C and in Java. The exceptions are host code, which must
-be written for the language (see [Host code](/advanced/host-code/)), and comparisons of strings, which
-compare pointers in C and text in Java.
+KIELER's Java backend emits one class with public fields plus `reset()`, `logic()` and `tick()`. Charts without host code behave identically to C, except Java compares `string` values by text rather than pointer.
 
 ## Netlist versus priority-based compilation
 
-KIELER has two code generators for SCCharts, and they do not accept the same charts.
+KIELER's two main SCCharts compilers ([von Hanxleden et al., ISoLA 2014](https://rtsys.informatik.uni-kiel.de/~biblio/downloads/papers/isola14.pdf)) accept different charts:
 
-The **netlist-based** compiler is the default: the simulation, the **Code** button, the playground's C
-code and every recording in this guide use it ([How this guide is checked](/reference/about/)). It
-produces straight-line code like the code above, which needs nothing but plain C. The price is that a tick can never go round a loop: every cycle of immediate transitions is
-rejected, even one whose guard always ends it.
+- **Netlist-based** (default): emits loop-free straight-line C with predictable WCET, rejecting *every* cycle of immediate transitions regardless of guards (`There is an immediate loop. The model is not SASC.` / `The SCG is NOT asc-schedulable!`).
+- **Priority-based**: emits threaded C using labels, `goto` and `pause` (`sc.h`), accepting guarded immediate loops at run time (unguarded ones hang `tick`).
 
 <Chart example="advanced/code-generation/burst" caption="Each pass round the loop adds a shot, and the guard `shots < 3` ends it after three. The netlist compiler rejects it anyway." />
 
-The netlist compiler reports `The SCG is NOT asc-schedulable!` (after a few `Can't schedule from ...`
-lines), and the editor warns
-
-```text wrap
-There is an immediate loop. The model is not SASC.
-Involved states: [Ready, Reload]
-```
-
-
-The **priority-based** compiler translates the chart into threads with priorities instead. Its C code
-uses labels, `goto` and a `pause` macro from a small runtime library (`sc.h`). This is its `tick` for
-the toggle from the top of the page:
-
-```c
-int tick(TickData* d) {
-  tickstart(1);
-  d->light = 0;
-  label_0:
-  pause;
-  if(d->button){
-    d->light = 1;
-    label_1:
-    pause;
-    if(d->button){
-      d->light = 0;
-      goto label_0;
-    } else {
-      goto label_1;
-    }
-  } else {
-    goto label_0;
-  }
-  tickreturn();
-}
-```
-
-Because it can jump back within a tick, it accepts the loop above and runs it:
+Under priority-based compilation, `Burst` loops three times within tick 2:
 
 | Tick | `fire` | `shots` (priority-based) |
 | ---: | --- | ---: |
@@ -354,50 +189,31 @@ Because it can jump back within a tick, it accepts the loop above and runs it:
 | 2 | true | 3 |
 | 3 | false | 3 |
 
-In tick 2 the chart went from `Ready` to `Reload` and back three times. A loop whose guard never
-fails compiles too, but then `tick` never returns.
-
 | What differs | Netlist-based | Priority-based |
 | --- | --- | --- |
-| Used by | simulation (default), **Code** button, the playground | on request |
-| Generated code | straight-line, no loops | labels, `goto`, `pause`, runtime library |
-| Cycles of immediate transitions | always rejected | accepted, run at run time |
-| Write–write conflicts, dataflow cycles | rejected | rejected (`The SCG is not IASC-schedulable!`) |
-| `_TERM` termination flag | yes | no |
-| A write to an input in tick 1 | lost: the environment overwrites it | kept |
+| Used by | default simulation, **Code**, playground | on request |
+| Generated code | straight-line, no loops | labels, `goto`, `pause`, `sc.h` |
+| Immediate transition cycles | always rejected | accepted at run time |
+| Write–write / dataflow cycles | rejected | rejected (`The SCG is not IASC-schedulable!`) |
+| `_TERM` flag | yes | no |
+| Writing an input in tick 1 | overwritten by environment | kept |
 
-The last row is one of a few bugs in the netlist compiler's optimisations; they concern unusual
-combinations of assignments, mostly in tick 1. Apart from those, a chart that the netlist compiler
-accepts behaves the same under the priority-based one. Use the netlist compiler unless you need what
-only the other one accepts. KIELER also offers state-based code generators; they get
-several of the features in this guide wrong (clock timeouts fire a tick late, `period` never runs), so
-use them only if you know why.
+Prefer netlist-based compilation unless you specifically need guarded immediate loops. (Avoid KIELER's state-based generators: they mishandle clocks and `period`.)
 
 ## Naming the generated functions
 
-All generated charts use the names `reset`, `tick`, `logic` and `TickData`, so two charts cannot be
-linked into one program as they are. The pragma `#code.naming`, at the top of the file, changes the
-names. Each of these lines is one choice; for the chart `Toggle` they give:
+All generated charts default to `reset`, `tick`, `logic` and `TickData`. To link multiple charts into one program, add a `#code.naming` pragma at file top (or use **Names** in the playground's C code tab):
 
 ```sctx
-// Togglereset, Toggletick, Togglelogic, ToggleTickData:
-#code.naming "prefix"
-
-// resetToggle, tickToggle, logicToggle, TickDataToggle:
-#code.naming "suffix"
-
-// your own names, in the order tick, reset, logic, struct:
-#code.naming "step", "init", "logic", "ToggleData"
+#code.naming "prefix"                                 // Togglereset, Toggletick, Togglelogic, ToggleTickData
+#code.naming "suffix"                                 // resetToggle, tickToggle, logicToggle, TickDataToggle
+#code.naming "step", "init", "logic", "ToggleData"    // tick, reset, logic, struct
 ```
-
-In the playground, **Names** in the C code tab chooses between KIELER's own names and the prefix and
-suffix forms.
 
 ## Try it
 
 <TryIt example="advanced/code-generation/burst" solution="advanced/code-generation/burst-fixed" title="One shot per tick">
-The netlist compiler rejects this chart. Change it so that it compiles with the netlist compiler and
-fires one shot per tick while `fire` is held, three at most.
+Rewrite `Burst` so it compiles with the netlist compiler and fires one shot per tick while `fire` is held, up to three shots.
 </TryIt>
 
 ## Check your understanding
@@ -407,14 +223,10 @@ fires one shot per tick while `fire` is held, three at most.
   options={['`button` is false, as `reset` sets it', 'The value written before the previous tick', 'A random value', 'The tick is skipped']}
   answer={1}
 >
-The `TickData` struct keeps its values between ticks, and `reset` does not set `button`, which has no
-initial value. An input you do not write keeps whatever was last written into it: the same persistence
-you see in KIELER's simulator.
+`TickData` retains field values across ticks and `reset` does not touch uninitialised inputs, so `d.button` keeps its previous value.
 </Quiz>
 
-In the [doorbell](#signals-in-tickdata), `button` is present in tick 2 and absent in tick 3. After
-tick 3, your main loop reads `d.chime` (is `chime` present?) and `d.rings_val` (the value of `rings`).
-Predict both, check, then open the explanation.
+In the [doorbell](#signals-in-tickdata), `button` is present in tick 2 and absent in tick 3. Predict `d.chime` and `d.rings_val` after tick 3:
 
 <Predict
   example="advanced/code-generation/doorbell"
@@ -425,10 +237,7 @@ Predict both, check, then open the explanation.
 <details>
 <summary>Explanation</summary>
 
-`chime` is absent: `logic` clears it at the start of tick 3, and nothing emits it in that tick, so
-`d.chime` is 0 when `tick` returns. The value of `rings` is still 1: nothing ever clears `rings_val`,
-so it keeps the value of the last emission, from tick 2, while `d.rings` says that the signal is
-absent.
+`d.chime` is `0` (`logic` clears output signal presence each tick), while `d.rings_val` remains `1` (values persist after `d.rings` returns to `0`).
 
 </details>
 
@@ -437,20 +246,15 @@ absent.
   options={['Both', 'Only the netlist-based compiler', 'Only the priority-based compiler', 'Neither']}
   answer={2}
 >
-The netlist compiler generates code without loops and rejects every cycle of immediate transitions,
-whatever its guards. The priority-based compiler accepts it and goes round the loop at run time.
+Netlist compilation generates loop-free code and rejects all immediate cycles; priority-based compilation uses jumps and runs guarded cycles at run time.
 </Quiz>
 
 <KeyIdeas>
-- KIELER compiles a chart into a `TickData` struct and the functions `reset` and `tick` (plus `logic`,
-  which `tick` calls).
-- Call `reset` once, then for every tick: write all inputs, call `tick`, read the outputs.
-- The struct keeps its values between ticks; that is why inputs persist in KIELER's simulator.
-- The netlist compiler (the default, SCCharts Lab's **Code** button and the playground's **C code**
-  tab) produces straight-line code and rejects every cycle of immediate transitions; the priority-based
-  compiler accepts guarded cycles.
-- `#code.naming` renames the generated functions so that several charts fit into one program.
+- KIELER compiles a chart into `TickData` plus `reset`, `logic` and `tick`.
+- Call `reset(&d)` once, then per tick write inputs, call `tick(&d)`, read outputs, and ensure WCET stays below the tick period.
+- Output signal presence clears every tick while `_val` persists; your loop must clear one-tick input signals.
+- Netlist compilation emits loop-free C and rejects immediate cycles; priority-based compilation accepts guarded cycles using `goto`/`sc.h`.
+- Use `#code.naming` to give multiple charts distinct C symbol names.
 </KeyIdeas>
 
-That is the end of Going further. [Patterns](/patterns/abro/) puts the language to work in complete,
-explained charts, starting with ABRO.
+That is the end of Going further. [Patterns](/patterns/abro/) puts the language to work in complete charts, starting with ABRO.

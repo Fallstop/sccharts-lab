@@ -1,6 +1,6 @@
 ---
 title: "Trace"
-description: "@sccharts-lab/trace: save a simulation run as a KTrace, CSV, JSON or XML file, replay a file into a chart and check its outputs, and compare runs."
+description: "@sccharts-lab/trace: save runs in KTrace, CSV, JSON or XML, replay traces against charts, and compare outputs."
 ---
 
 import { Aside } from '@astrojs/starlight/components'
@@ -16,143 +16,121 @@ import turnstile from '~components/packages/samples/quick-start/turnstile.sctx?r
 
 <PackageFacts name="trace" />
 
-A **trace** is a run written down: every variable's value after every tick. This package turns a run of
-the [engine](/packages/engine/) into a trace, writes and reads traces in four file formats, replays a file
-into a chart while checking its outputs, and compares runs. The files are the ones the SCCharts Lab
-extension for VS Code saves, and its KTrace files are the ones KIELER's own tools load.
+Records [engine](/packages/engine/) runs as traces, reads and writes four formats (compatible with the VS
+Code extension and KIELER's KTrace), replays traces to verify outputs, and compares runs.
 
 <Install packages="@sccharts-lab/engine @sccharts-lab/trace" />
 
-Three things people do with it:
+Common uses:
 
-- **Regression tests.** Save a run you are happy with. Replay it after every change to the chart.
-- **Marking and checking.** Run a chart on a prepared input sequence and compare what it does with a
-  reference.
-- **Moving runs between tools.** A run made in the browser opens in the VS Code extension, and one made
-  there replays here.
+- **Regression tests:** save a known-good run and replay it after chart edits.
+- **Marking and grading:** drive charts with an input sequence and compare against a reference.
+- **Tool interchange:** move runs between browser tools, VS Code and KIELER.
 
 ## Save a run
 
-`traceFromRun(result, simulation)` records the run so far, and `writeTrace(trace, format)` gives the text
-of a file:
+`traceFromRun(result, simulation)` captures a run; `writeTrace(trace, format)` serialises it:
 
 <Sample file="beeper.sctx" />
 
 <Sample file="trace/save.mjs" output />
 
-The trace holds the chart's variables under the names KIELER's simulation uses. That is why the valued
-signal `beep` is three columns: `beep` for its presence, `beep_val` for its value, and `beep_curval`,
-which KIELER keeps beside them.
+Columns use KIELER's pool naming, so a valued signal `beep` splits into `beep` (presence), `beep_val`
+(value) and `beep_curval`.
 
 ## The four formats
 
-The same four ticks in each format. All four hold the same run, and `readTrace()` reads any of them back.
+The same four ticks in every format (`readTrace()` reads all four back):
 
 <TraceFormats code={beeper} steps={[{ press: false }, { press: true }, { press: true }, { press: false }]} model="beeper.sctx" />
 
-| Format | Good for |
+| Format | Best for |
 | --- | --- |
-| **KTrace** (`.ktrace`) | KIELER's own format, loaded by its tools. One tick per line: inputs, `=>`, outputs, each only when it changed. It has no place for local variables. |
-| **CSV** (`.csv`) | Spreadsheets, and sequences written by hand: one row per tick, one column per variable. An empty cell keeps the value of the row above. |
-| **JSON** (`.json`) | Programs. It keeps each variable's role and type. |
-| **XML** (`.xml`) | Tools that want XML. The same content as JSON. |
+| **KTrace** (`.ktrace`) | KIELER tools. One tick per line (`inputs => outputs`, changes only); no local variables. |
+| **CSV** (`.csv`) | Spreadsheets and hand-written sequences. Blank cells hold the previous row's value. |
+| **JSON** (`.json`) | Scripts and tools. Preserves variable roles and types. |
+| **XML** (`.xml`) | XML pipelines. Same data as JSON. |
 
-`readTrace(text, 'run.csv')` takes a format or a file name, and picks the format from the name's
-extension. A file it cannot read throws a `TraceFileError` that says the line and the reason.
+`readTrace(text, 'run.csv')` accepts a format name or file name (inferring from extension) and throws
+`TraceFileError` on invalid input.
 
 ## Replay a file
 
-`replayTrace(result, trace)` runs a fresh simulation of a chart with the file's inputs, tick by tick, and
-compares every output the file holds with what the chart gives:
+`replayTrace(result, trace)` runs a fresh simulation with the file's inputs and checks every matching output:
 
 <Sample file="trace/replay.mjs" region="replay" output />
 
-The second chart, `EarlyTurnstile`, counts a person when the coin drops and not when they push through.
-The two runs side by side, on the file's inputs:
+Replaying `Turnstile`'s trace into `EarlyTurnstile` (which counts on `coin` instead of `push`):
 
 <CompareFigure a={{ code: turnstile }} b={{ code: early }} steps={[{}, { coin: true }, { coin: false, push: true }, {}]} caption="The file was saved from `Turnstile`. Replayed into `EarlyTurnstile`, `passed` is already 1 in tick 2, where the file has 0: the tick the replay reports, marked here." />
 
-What a replay does with the file's columns:
+- Matching **inputs** drive the chart (values coerce to chart types, e.g. `0`/`1` for `bool`).
+- Matching **outputs** are checked every tick.
+- Unknown columns are `ignored`; missing chart inputs are `unset` and keep their values (reported in `outcome.state` alongside `checked`).
 
-- An **input** of the file that the chart also has drives the chart. Its value is converted to the
-  chart's type: `0` and `1` are fine for a `bool`.
-- An **output** of the file that the chart also has is checked after every tick.
-- A column the chart does not have is ignored, and an input the file does not set keeps its value.
-  `outcome.state` lists them, as `ignored` and `unset`, beside the `checked` outputs.
-
-A CSV file does not say which columns are inputs. The chart decides: the columns that are its inputs
-drive it, and those that are its outputs are checked.
+For CSV files (which omit roles), the chart's interface determines which columns drive inputs and which are
+checked as outputs.
 
 ### Replay step by step
 
-`replayTrace()` runs the whole file. A user interface that steps through one wants `SimulationReplay`,
-which runs a tick of the file at a time on a simulation you hold:
+For interactive stepping, construct `SimulationReplay` around an existing simulation:
 
 <Sample file="trace/step-replay.mjs" output />
 
-`replay.run()` goes on to the end of the file, or until a tick you choose:
-`replay.run((step) => step.mismatches.length > 0)` stops at the first tick that differs.
+`replay.run(stop?)` runs to completion or until `stop(step)` returns `true` (e.g.
+`replay.run((step) => step.mismatches.length > 0)`).
 
 ### Names that differ
 
-A file's columns may be spelled another way than the chart's variables: `door_open` in one, `doorOpen` in
-the other. `suggestRenames()` pairs the names that differ only in case and separators, and `renameTrace()`
-applies the pairs:
+`suggestRenames()` pairs names differing only in case or separators (like `door_open` and `doorOpen`);
+`renameTrace()` applies the mapping:
 
 <Sample file="trace/rename.mjs" output />
 
 ## Run a chart on a sequence
 
-An **input sequence** is a trace with only inputs: a script for a run. Write one by hand as CSV, or take
-one from a recorded run with `inputsOnly(trace)`. `runOnSequence()` runs a chart on it for a number of
-ticks and gives the run as a trace:
+An **input sequence** is a trace containing only inputs (hand-written CSV or extracted with
+`inputsOnly(trace)`). `runOnSequence()` executes a chart for a given tick count:
 
 <Sample file="trace/sequence.mjs" output />
 
 <Run code={turnstile} steps={[{ coin: false, push: false }, { coin: true }, { coin: false, push: true }, { push: false }, { coin: true }, {}]} wave label="on the sequence" layout={{ declarations: false }} caption="The six ticks of that run. The sequence has five rows: in tick 6 the inputs keep the values of row 5, and the turnstile stays unlocked." />
 
-A sequence may give times in place of ticks: a `time` column in seconds. `runOnTimedSequence()` runs a
-chart on such a sequence up to a moment, ticking a chart with a clock when its timers are due.
+For sequences with a `time` column (seconds), `runOnTimedSequence()` advances up to a target time and wakes
+timed charts when clocks expire.
 
 ## Compare runs
 
-`compareRuns()` takes two or more runs and says, variable by variable, where they differ. The first run is
-the reference.
+`compareRuns()` compares two or more runs variable by variable against the first (reference) run:
 
 <Sample file="trace/compare.mjs" output />
 
-A comparison knows more than "differs". For each variable it lists every change of value in each run and
-lines the changes up, so a chart that does the right things one tick late is told apart from one that does
-the wrong things: `sameSequence` says the values came in the same order, and `worstTickShift` by how many
-ticks at most. `comparisonMarkdown()` and `comparisonCsv()` write the reports the VS Code extension shows.
-
-To compare files and not runs, read them and give the traces to `compareTraces()`.
+Each variable comparison aligns value changes, distinguishing timing shifts (`sameSequence`,
+`worstTickShift`) from wrong values. Format reports with `comparisonMarkdown()` and `comparisonCsv()`, or
+compare saved files directly with `compareTraces()`.
 
 ## Without the engine
 
-A tool that only reads, converts or compares trace files does not need the engine. The subpaths load
-only their own code:
+Subpath imports let trace-only tools read, convert or compare files without loading the engine:
 
 <Sample file="trace/convert.mjs" output />
 
-| Import | What it has |
+| Import | Contents |
 | --- | --- |
-| `@sccharts-lab/trace` | Everything, with the functions that work on the engine's runs. |
-| `@sccharts-lab/trace/trace-file` | The four formats: `readTrace()`, `writeTrace()`, `inputsOnly()`. |
+| `@sccharts-lab/trace` | Full package, including engine integration. |
+| `@sccharts-lab/trace/trace-file` | `readTrace()`, `writeTrace()`, `inputsOnly()`. |
 | `@sccharts-lab/trace/trace-compare` | `compareTraces()`. |
 | `@sccharts-lab/trace/comparison-report` | `comparisonMarkdown()`, `comparisonCsv()`. |
-| `@sccharts-lab/trace/trace-replay` | `TraceReplay`, the matching and checking behind a replay. |
+| `@sccharts-lab/trace/trace-replay` | `TraceReplay` matching and checking. |
 | `@sccharts-lab/trace/trace-rename` | `suggestRenames()`, `renameTrace()`. |
-| `@sccharts-lab/trace/trace-timing` | Timed sequences. |
+| `@sccharts-lab/trace/trace-timing` | Timed sequence helpers. |
 
 <Aside type="note" title="A chart that writes its own input">
-A trace records each input as it is after the tick. A chart can assign to its own input, and then the
-value after the tick is not the value the tick read, so replaying the trace does not repeat the run.
-`traceFromRun(result, simulation, { inputs: 'read' })` records what each tick read, and that trace
-replays exactly.
+By default, traces record inputs after each tick. If a chart modifies its own input, pass
+`{ inputs: 'read' }` to `traceFromRun()` to record pre-tick values for exact replay.
 </Aside>
 
 ## Next
 
-The [API reference](/packages/trace/api/) lists every function and type. To show a chart on a page
-without any of this code, see the [embed package](/packages/embed/).
+See the [API reference](/packages/trace/api/) for all exports, or the [embed package](/packages/embed/) to
+drop a live chart onto a page with no build step.

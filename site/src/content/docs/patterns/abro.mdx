@@ -6,94 +6,59 @@ sidebar:
 ---
 
 import { Chart, Sim, Predict, Quiz, TryIt, KeyIdeas } from '~components/guide'
-import { Aside } from '@astrojs/starlight/components'
 
-ABRO is the first program almost every synchronous language shows. It comes from Esterel, Gérard Berry's
-language, and its whole specification fits in two sentences:
+ABRO is the classic benchmark of synchronous programming, introduced by [Gérard Berry](https://en.wikipedia.org/wiki/G%C3%A9rard_Berry) for [Esterel](https://en.wikipedia.org/wiki/Esterel):
 
 > Emit `O` as soon as both `A` and `B` have arrived, in any order. Whenever `R` arrives, forget
 > everything and start again.
 
-You have built it already: [Concurrent regions](/learn/concurrency/#finishing-together-abro) puts it
-together step by step, and [Aborts](/learn/preemption/#abro-the-classic) explains why its reset is a
-strong abort. This page treats ABRO as a pattern to reuse. It shows what each part is for, what the chart
-does in every corner case, a version with variables, the mistakes people make with it, and an immediate
-version that KIELER gets wrong.
+[Concurrent regions](/learn/concurrency/#finishing-together-abro) builds it step by step and
+[Aborts](/learn/preemption/#abro-the-classic) compares strong and weak resets. Here we treat ABRO as a
+reusable pattern.
 
 ## The pattern
 
-ABRO answers a question that comes up all the time: *how do I wait for several things that can happen in
-any order?* A vending machine, for instance, may deliver once a product has been chosen *and* the payment
-has gone through, in either order, and a cancel button starts it all again. In C you would juggle flags
-in a loop. In SCCharts each part of the problem has its own construct:
+Use ABRO whenever a system must wait for several events in any order (for example, product selected and
+payment cleared, with cancel restarting both):
 
-- **One region per thing to wait for.** A region waits in its initial state and moves to a **final
-  state** when its signal arrives. Being in the final state is the region's memory that its signal has
-  happened; no flag is needed.
-- **Termination notices when everything has happened.** A superstate whose regions are *all* in final
-  states terminates, and its `join to` fires in that same tick. Here the join's effect emits `O`.
-- **A strong abort around everything restarts it.** `if R abort to ABO` leaves `ABO` and enters it again
-  from its initial states, whatever was going on inside.
+- **One region per event.** Each region moves from its initial state to a **final state** when its signal
+  arrives; no flag is needed.
+- **Termination joins them.** Once every region is in a final state, the superstate terminates and its
+  `join to` fires in the same tick, emitting `O`.
+- **A strong abort restarts all of it.** `if R abort to ABO` re-enters `ABO` from its initial states.
 
 <Sim example="patterns/abro/abro" caption="The tour runs through every case: one signal at a time (ticks 2 to 4), both in one tick (tick 8), and all three at once (tick 10)." />
 
-To wait for a third thing, add a third region: the join waits for all of them.
+To wait for a third event, add a third region; the join waits for all of them.
 
-## Every case, tick by tick
-
-| Tick | Present | What happens | `O` |
-| ---: | --- | --- | --- |
-| 2 | `B` | `HandleB` finishes; `DoneB` remembers `B` | absent |
-| 4 | `A` | `HandleA` finishes too: both regions are final, so the join fires | present |
-| 6 | `A`, `B` | ignored: `Done` waits for `R` and nothing else | absent |
-| 7 | `R` | `ABO` is left and entered again: both regions wait from the start | absent |
-| 8 | `A`, `B` | both regions finish in the same tick, so the join fires at once | present |
-| 10 | `A`, `B`, `R` | `R` restarts `ABO`; `A` and `B` are lost | absent |
-
-Tick 10 deserves a closer look. `ABO` rests in `Done`, so nothing inside it is waiting for `A` or `B`.
-`R` re-enters `ABO`, and the newly entered `WaitA` and `WaitB` cannot react in their entry tick,
-because their transitions are delayed. So `A` and `B` in the reset tick are lost, and ABRO waits for
-fresh ones. Esterel's ABRO behaves the same way.
-
-When `R` arrives while `ABO` is still waiting, there is a second reason. A strong abort is decided
-*before* anything inside reacts, so `HandleA` and `HandleB` never get to look at that tick's `A` and
-`B`. With a weak reset, `if R go to ABO`, they would: the inside finishes its tick first, and if that
-completes the join, `O` is emitted before the restart. [Aborts](/learn/preemption/#abro-the-classic) runs
-the two versions side by side. "Forget everything" means the strong abort, and that is what Esterel uses.
-KIELER compiles the weak version with the warning `Instantaneous loop detected!` (in SCCharts Lab,
-`Potential instantaneous loop.`), a [false alarm](/reference/errors/#instantaneous-loop-detected) here.
-
-<Aside type="tip" title="Inputs stay where you put them">
-Input signals [keep their presence](/learn/signals/#input-signals-in-the-simulator) until you change
-them. To give `A` for one tick, set it in one tick and clear it in the next, as the tours do, or use the
-pulse button next to its switch.
-</Aside>
+Look closely at tick 10 (`A`, `B` and `R` together). `ABO` rests in `Done`, which ignores `A` and `B`,
+and `R` re-enters `ABO` with delayed waits that ignore their entry tick, so `A` and `B` are lost. If `R`
+arrives while `WaitAB` is still waiting, the strong abort is decided *before* the inside reacts, so that
+tick's `A` and `B` are discarded too. A weak reset (`if R go to ABO`) would let the inside finish first
+and emit `O` before restarting, and triggers a [false-alarm](/reference/errors/#instantaneous-loop-detected)
+warning (`Instantaneous loop detected!`; in SCCharts Lab, `Potential instantaneous loop.`).
 
 ## Signals or variables
 
-KIELER's own [Quick Start Guide](https://github.com/kieler/semantics/wiki/Quick-Start-Guide) writes ABRO
-with `bool` variables instead of signals. `O` is then a variable that the join sets to `true`, and `ABO`'s
-entry action sets it back to `false` whenever the chart starts or restarts:
+KIELER's [Quick Start Guide](https://github.com/kieler/semantics/wiki/Quick-Start-Guide) writes ABRO with
+`bool` variables instead of signals. The join sets `O = true`, and `ABO`'s entry action resets it to
+`false`:
 
 <Sim example="patterns/abro/abro-bool" caption="`O` becomes true in tick 3 and stays true until the reset in tick 5." />
 
-The behaviour is the same up to what `O` means. A signal is present only in the tick it is emitted, so
-the signal version says "both have arrived, *now*". The variable keeps its value, so the `bool` version
-says "both have arrived *since the last reset*". Pick the one that matches what the reader of `O` needs:
-an event to react to once, or a condition to look at whenever it likes. [Signals](/learn/signals/)
-covers the difference in detail.
+A signal is present only in the tick it is emitted ("both arrived *now*"); a `bool` holds its value until
+reset ("both arrived *since the last reset*"). Pick the one the consumer needs (see
+[Signals](/learn/signals/)).
 
 ## Common mistakes
 
-**The reset on the wrong state.** The reset has to sit on a state that contains `Done` as well. Put it
-on `WaitAB` instead, and it works only until the first `O`:
+**Reset on the wrong state.** Put the reset on `WaitAB` instead of `ABO`, and it stops working once the
+chart reaches `Done`:
 
 <Sim example="patterns/abro/abro-reset-inside" caption="Before the first `O` the reset works (tick 3); after it (tick 6) nothing can leave `Done`." />
 
-Two more mistakes come with compiler messages.
-
-**A region without a final state.** Forget the `final` on `DoneB`, and `HandleB` can never finish, so
-the join never fires. KIELER compiles the chart but warns:
+**Missing `final` state.** Omit `final` on `DoneB` and `HandleB` never terminates, so the join never
+fires. KIELER compiles it with two warnings:
 
 ```text wrap
 Every region should have a final state whenever its parent state has a termination transition.
@@ -102,70 +67,54 @@ All or none concurrent regions should have final states.
 
 <Sim example="patterns/abro/abro-no-final" caption="Tick 3: `A` and `B` have both arrived, but `DoneB` is not final, so `O` never comes. The two warnings are listed under the simulation." />
 
-**A strong abort after a weak one.** Give ABRO an off switch, a weak `if off go to Off` on `ABO`, and
-the reset must still be written first. A strong abort is decided before the inside reacts, but a weak
-abort or a join of higher priority can only be decided after it. Written the other way round, KIELER
+**Strong abort after weak abort.** If you add a weak `if off go to Off` on `ABO`, the strong reset must
+still be listed first, because strong aborts are evaluated before the inside reacts. Otherwise KIELER
 rejects the chart:
 
 <Chart example="patterns/abro/abro-off-switch" caption="`if off go to Off` comes before `if R abort to ABO`. Swap the two lines and KIELER accepts the chart." />
 
 ## The immediate variant
 
-The ABRO above ignores `A` and `B` in tick 1 and in the tick of a reset, because the waiting
-transitions are delayed. If you want those to count, the obvious change is to make them immediate:
+Delayed transitions ignore `A` and `B` in tick 1 and in reset ticks. Making them `immediate` looks right:
 
 ```sctx
 initial state WaitA
   immediate if A go to DoneA
 ```
 
-What this should mean is clear. With `A`, `B` and `R` in the same tick, the reset re-enters `ABO`,
-the immediate transitions see `A` and `B` at once, `WaitAB` terminates in its entry tick, and the join
-emits `O` in that same tick. KIELER gets this right when `A` and `B` arrive in a later tick, but not
-when they arrive in the tick in which `ABO` is entered. Follow the tour to tick 8, then on to the end:
+With `A`, `B` and `R` together, `WaitAB` should terminate in its entry tick and emit `O` at once.
+KIELER's default [netlist-based compiler](/advanced/code-generation/#netlist-versus-priority-based-compilation)
+gets this wrong (in VS Code as well; see [how the guide checks KIELER](/reference/about/)):
 
 <Sim example="patterns/abro/abro-immediate" caption="Ticks 3 and 6: `O`, as expected. Tick 8: `R`, `A` and `B` together, and the join is lost. From then on the chart never reacts again, not even to `R`." />
 
-The same happens if `A` and `B` are both present in tick 1. This is a defect in KIELER's
-[netlist-based compiler](/advanced/code-generation/#netlist-versus-priority-based-compilation), the one its
-simulation uses by default, and it shows in the KIELER extension for VS Code as well
-([how the guide checks KIELER](/reference/about/)).
-A superstate that terminates in the tick it is entered, inside a state that a reset re-enters, loses its
-join. With a strong reset, as here, the state around it then never reacts again, not even to `R`. The
-only hint is the warning `Instantaneous loop detected!` (SCCharts Lab: `Potential instantaneous loop.`).
-KIELER's other compiler, the priority-based one, rejects the chart outright with
-`The SCG is not IASC-schedulable!`. Without the reset loop, terminating in the entry tick works as it
-should.
+The same bug strikes if `A` and `B` are present in tick 1. Inside a reset loop, a superstate that
+terminates in its entry tick loses its join, and with a strong reset the chart locks up permanently. The
+only clue is `Instantaneous loop detected!` (SCCharts Lab: `Potential instantaneous loop.`); the
+priority-based compiler rejects it outright with `The SCG is not IASC-schedulable!`.
 
-So on a chart like this, treat that warning as a red flag. If you really need `A` and `B` in the
-reset tick to count, avoid terminating in the entry tick: record `A` and `B` in two local flags and
-let a third region emit `O` when both are set.
+If `A` and `B` must count in the entry or reset tick, avoid terminating in that tick: record them in local
+flags inside `ABO` and let a third region emit `O`:
 
 <Sim example="patterns/abro/abro-immediate-flags" caption="Tick 7: `R`, `A` and `B` together, and `O` is emitted, because nothing has to terminate." />
 
-The flags are declared inside `ABO`, so every entry of `ABO`, the reset included, sets them back to
-`false`. `Emit` reads them after the other regions have written them in the same tick, because KIELER
-schedules every write of a variable before every read of it in another region (see
-[Concurrent regions](/learn/concurrency/#talking-within-a-tick)). For everyday use the delayed ABRO is the
-better choice: it is the standard version and it holds no surprises.
+Declaring the flags inside `ABO` resets them on every entry, and KIELER schedules every write before
+`Emit` reads them ([Concurrent regions](/learn/concurrency/#talking-within-a-tick)). For normal use, stick
+with delayed ABRO.
 
 ## Try it
 
 <TryIt example="patterns/abro/ab-then-c-starter" solution="patterns/abro/ab-then-c" title="A and B, then C">
-Change ABRO so that, once `A` and `B` have both arrived (in any order), it waits for `C`, and emits
-`O` only when `C` comes. A `C` before both have arrived does not count; a `C` in the same tick as
-the second of them does. `R` still restarts everything. To test it: `C` in tick 2 changes nothing;
-`A` in tick 3, `B` in tick 4 and `C` in tick 6 give `O` in tick 6; after an `R`, `A` in one
-tick and `B` and `C` together in the next give `O` in that tick. Hint: the join does not have to
-lead to `Done`.
+Once both `A` and `B` have arrived (in any order), wait for `C` before emitting `O`. An early `C` does
+not count; `C` in the same tick as the second of `A`/`B` does. `R` still resets everything. Test: `C` in
+tick 2 does nothing; `A` (tick 3), `B` (tick 4), `C` (tick 6) emit `O` in tick 6; after `R`, `A` then `B`
+and `C` together emit `O` at once. Hint: redirect the join.
 </TryIt>
 
 <TryIt example="patterns/abro/abo-repeat-starter" solution="patterns/abro/abo-repeat" title="Again and again, without R">
-Change the starter so that it does not stop after the first `O`: after each `O` it should wait for a
-fresh `A` and a fresh `B`, and emit `O` again when both have arrived. There is no `R`. One line
-needs to change (and `Done`, which can then no longer be reached, can go). To test it: `A` in tick 2,
-`B` in tick 3, then `A` and `B` together in ticks 5 and 6 give `O` in ticks 3, 5 and 6. Hint:
-where does the join lead?
+After each `O`, automatically wait for a fresh `A` and `B` without `R` (remove `Done`). Only one line
+needs to change. Test: `A` (tick 2), `B` (tick 3), then `A` and `B` together (ticks 5 and 6) give `O` in
+ticks 3, 5 and 6. Hint: where should the join lead?
 </TryIt>
 
 ## Check your understanding
@@ -179,10 +128,9 @@ where does the join lead?
 <details>
 <summary>Explanation</summary>
 
-`O` is absent after tick 3, present after tick 4 and absent after tick 5. Tick 2 brought `A` together
-with `R`: the strong reset won, and the re-entered `WaitA` could not react to that `A` in its entry
-tick, so it was lost. `B` alone in tick 3 finishes only `HandleB`; `A` in tick 4 finishes `HandleA` too,
-and the join emits `O`. In tick 5 `ABO` rests in `Done`, which ignores `A` and `B`, and `R` restarts it.
+Absent (tick 3), present (tick 4), absent (tick 5). In tick 2 `R` beat `A` and re-entered delayed
+`WaitA`, so `A` was lost. `B` (tick 3) finishes only `HandleB`; `A` (tick 4) completes the join and emits
+`O`. In tick 5 `Done` ignores `A` and `B`, and `R` resets `ABO`.
 
 </details>
 
@@ -191,10 +139,8 @@ and the join emits `O`. In tick 5 `ABO` rests in `Done`, which ignores `A` and `
   options={['Yes: a weak abort lets the inside finish its tick first, and that completes the join', 'Only if `A` and `B` were also present in the tick before the reset', 'No: `Done` ignores `A` and `B`, and the restarted waits are delayed']}
   answer={2}
 >
-A weak and a strong abort differ in what the inside may still do in the abort tick. Here the inside is
-`Done`, which has no transitions, so there is nothing to finish. The restart enters `WaitA` and `WaitB`,
-whose delayed transitions ignore their entry tick, so `A` and `B` are lost with either reset;
-KIELER's runs of the two versions agree. They differ only while `WaitAB` is still waiting.
+`Done` has no outgoing transitions, so the inside has nothing to finish, and the re-entered waits are
+delayed. Strong and weak resets differ only while `WaitAB` is still waiting.
 </Quiz>
 
 <Quiz
@@ -202,23 +148,16 @@ KIELER's runs of the two versions agree. They differ only while `WaitAB` is stil
   options={['`true`: a variable keeps its value until something assigns it', '`false`: `O` is true only in the tick of the join', '`false`: the entry action of `ABO` resets it in every tick']}
   answer={0}
 >
-`O` is a variable, so it keeps the value the join gave it. Only the entry action of `ABO` sets it back to
-`false`, and that runs only when `ABO` is entered: in tick 1 and after each `R`. In the signal version,
-by contrast, `O` is present in a single tick.
+`O` is a variable, so it stays `true` until `ABO`'s entry action resets it on the next `R`. Only a signal
+is present for a single tick.
 </Quiz>
 
 <KeyIdeas>
-- One region per thing to wait for; a final state remembers that it has happened.
-- A superstate terminates when all its regions are in final states, and a `join to` without a trigger
-  fires in that same tick.
-- A self-loop on a superstate restarts everything inside it. Put the reset on the state that contains
-  everything it must restart.
-- A strong reset (`abort to`) wins over whatever happens inside in that tick; a weak one (`go to`) lets
-  the inside finish first, so the reset tick's `A` and `B` can still complete the old round. Either way
-  the restarted `ABO` does not see them: its waits are delayed.
-- Immediate ABRO gets stuck in KIELER when `A` and `B` arrive in an entry tick. Use the delayed
-  version, or avoid terminating in the entry tick.
+- Use one region per awaited event; a `final` state records arrival without flags.
+- When every region is final, `join to` fires in the same tick.
+- Place the reset self-loop on a superstate enclosing every state it must restart.
+- Strong reset (`abort to`) discards the inside's tick; weak (`go to`) lets it finish first.
+- Avoid terminating inside a reset loop in the entry tick (KIELER netlist bug); use delayed ABRO or local flags.
 </KeyIdeas>
 
-Next, [Edges and pulses](/patterns/edges/): turning a button's level into the one tick in which it
-changes.
+Next, [Edges and pulses](/patterns/edges/): turning a button's level into the tick it changes.

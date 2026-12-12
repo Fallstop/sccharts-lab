@@ -1,6 +1,6 @@
 ---
 title: "Engine"
-description: "@sccharts-lab/engine: compile SCCharts with diagnostics a person can act on, run a chart tick by tick with KIELER's semantics, and generate C."
+description: "@sccharts-lab/engine: compile SCCharts with actionable diagnostics, simulate tick by tick with KIELER semantics, and generate C."
 ---
 
 import { Aside } from '@astrojs/starlight/components'
@@ -17,14 +17,12 @@ import turnstile from '~components/packages/samples/quick-start/turnstile.sctx?r
 
 <PackageFacts name="engine" />
 
-The engine is an SCCharts compiler and simulator in TypeScript. It reads SCTX, the textual SCCharts
-language, accepts and rejects charts exactly as KIELER's compiler does, runs a chart tick by tick with
-KIELER's semantics, and generates C in the shape of KIELER's own. It has no dependencies and never touches
-the DOM, so it runs in Node, in a browser and in a Web Worker.
+A TypeScript SCCharts compiler, simulator and C code generator with KIELER semantics, zero dependencies and
+no DOM access. Runs in Node, browsers and Web Workers.
 
 <Install packages="@sccharts-lab/engine" />
 
-The examples on this page use the turnstile of the [quick start](/packages/quick-start/):
+Examples below use the turnstile from the [quick start](/packages/quick-start/):
 
 <Sample file="quick-start/turnstile.sctx" />
 
@@ -32,62 +30,51 @@ The examples on this page use the turnstile of the [quick start](/packages/quick
 
 ## Compile a chart
 
-`compile(source, options?)` is where everything starts. It parses the text, resolves its names, checks
-it with KIELER's rules and prepares it for simulation.
+`compile(source, options?)` parses SCTX text, resolves names, runs KIELER's checks and prepares simulation.
 
 <Sample file="quick-start/compile.mjs" output />
 
-What you get back, a [`CompileResult`](/packages/engine/api/#compileresult):
+Returns a [`CompileResult`](/packages/engine/api/#compileresult):
 
-| Property | What it holds |
+| Property | Holds |
 | --- | --- |
-| `ok` | `true` exactly when KIELER's compiler accepts the chart. |
-| `diagnostics` | Errors, warnings and notes, each with its place in the source. |
-| `interface` | The chart's inputs, outputs and top-level variables, with types and initial values. |
-| `program` | The parsed file: every chart in it, as a tree of states, regions and transitions. |
-| `chart` | The chart that is simulated: the first in the file, or the one you name. |
+| `ok` | `true` iff KIELER accepts the chart. |
+| `diagnostics` | Errors, warnings and notes with source spans. |
+| `interface` | Inputs, outputs and top-level variables with types and initial values. |
+| `program` | Parsed file: all charts as a state/region/transition tree. |
+| `chart` | Selected chart to simulate (first in file unless named). |
 
-Three things are worth knowing:
+Key details:
 
-- **It never throws.** Empty text, half a chart, a file of nonsense: each gives a result with `ok: false`
-  and diagnostics that say why.
-- **A rejected chart still has a `program` and a `chart`** whenever the text could be parsed, so you can
-  draw the diagram of a chart that does not compile and mark what is wrong in it.
-- **The expensive part runs when you ask for it.** Parsing and checking happen at once. KIELER's
-  compilation of the chart (its transformations and scheduling analysis) runs the first time you read
-  `ok` or `diagnostics`, and only once. Code that only reads `program` and `chart`, to draw a diagram while
-  someone types, stays fast.
+- **Never throws.** Malformed or empty text returns `ok: false` with diagnostics.
+- **Partial trees.** A rejected chart still populates `program` and `chart` when parseable, so you can draw it with error marks.
+- **Lazy compilation.** Transformations and scheduling analysis run once, on first access to `ok` or `diagnostics`. Reading only `program` and `chart` stays fast while typing.
 
 ## Read the diagnostics
 
-A [`Diagnostic`](/packages/engine/api/#diagnostic) is written for the person who has to fix the chart, and
-carries what a tool needs to point at the problem:
+Each [`Diagnostic`](/packages/engine/api/#diagnostic) combines a human message with structured tool data:
 
 <Sample file="engine/diagnostic.mjs" output />
 
-| Property | What it is for |
+| Property | Purpose |
 | --- | --- |
-| `severity` | `'error'` (the chart is rejected), `'warning'` or `'info'`. |
-| `code` | A stable name for the kind of problem. Test against this, not against the message. |
-| `message`, `hint` | What is wrong, and what to do about it, in plain words. |
-| `span` | Where: `start` and `end` are offsets into the source, `line` and `col` count from 1. |
-| `kieler` | KIELER's own wording for the same problem, to search for or to show beside the message. |
-| `related` | Ids of the states and transitions involved, to mark them in a diagram. |
-| `suggestion` | The name the message proposes instead, for a quick fix. |
+| `severity` | `'error'` (rejects chart), `'warning'` or `'info'`. |
+| `code` | Stable problem identifier; match on this, not `message`. |
+| `message`, `hint` | Plain-language explanation and suggested fix. |
+| `span` | Source range (`start`/`end` UTF-16 offsets; 1-based `line`/`col`). |
+| `kieler` | KIELER's original message text. |
+| `related` | Involved state/transition ids for diagram marking. |
+| `suggestion` | Replacement identifier for quick fixes. |
 
-Every property but `severity` and `message` is optional. The guide's [Compiler
-messages](/reference/errors/) explains KIELER's messages one by one.
+Only `severity` and `message` are required. See [Compiler messages](/reference/errors/) for KIELER's rules.
 
-`related` is what lets a tool show the problem where it is. Here the two ids it names are marked in the
-chart's diagram, which the [diagram package](/packages/diagram/#a-chart-with-errors) draws for a chart
-with errors too:
+Using `related`, the [diagram package](/packages/diagram/#a-chart-with-errors) can mark broken elements:
 
 <Drawn code={turnstile.replace('go to Unlocked', 'go to Unlockd')} errors label="related, marked" caption="The state `Locked`, named in `related`, carries the error mark. The transition `related` also names has no state to point at, so the diagram has no arrow for it." />
 
 ## Charts in several files
 
-A file that says `import "blinker"` needs the other file. Pass the files it may import by name, with the
-paths they have beside the chart:
+Pass imported files by relative path in `options.files`:
 
 <Sample file="blinker.sctx" />
 
@@ -97,11 +84,9 @@ paths they have beside the chart:
 
 <Drawn code={panel} files={{ 'blinker.sctx': blinker }} steps={[{}, { button: true }]} layout={{ references: 'expanded' }} label="after the second tick" caption="`Panel` with its reference to `Blinker` drawn open, after the tick with `button`: the four active ids are the chart, `Run`, the `Blinker` inside it, and that `Blinker`'s state `On`." />
 
-The active states show how the referenced chart is named in a run: `Panel.Run/Blinker.On` is the state
-`On` of the `Blinker` inside the state `Run`. [Element ids](#element-ids) explains the scheme.
+Referenced states use `/` paths such as `Panel.Run/Blinker.On` (see [Element ids](#element-ids)).
 
-When a file holds several charts, the engine simulates the first, as KIELER does. Name another with the
-`chart` option:
+When a file contains multiple charts, the first is simulated by default; select another via `options.chart`:
 
 <Sample file="two-charts.sctx" />
 
@@ -109,29 +94,20 @@ When a file holds several charts, the engine simulates the first, as KIELER does
 
 ## Run it tick by tick
 
-`createSimulation(result)` gives a [`Simulation`](/packages/engine/api/#simulation). Each `step(inputs)` runs
-one tick and returns what happened in it:
+`createSimulation(result)` returns a [`Simulation`](/packages/engine/api/#simulation). Each `step(inputs)` advances one tick:
 
 <Sample file="engine/tick.mjs" output />
 
-The same run, with one more tick, as pictures: the chart after each `step()`, and every variable over
-time.
-
 <Run code={turnstile} steps={[{}, { coin: true }, { coin: false, push: true }, { push: false }]} />
 
-What matters most about a simulation:
-
-- **Inputs keep their values.** `step({ coin: true })` leaves `coin` true in every later tick until a
-  `step()` sets it to `false`. KIELER's simulation works the same way.
-- **`values` has everything.** Inputs, outputs and the chart's own variables, by name, after the tick.
-- **`active`, `entered`, `exited` and `taken` are ids**, the same ids the diagram package puts on what it
-  draws. That is how a simulation is shown in a diagram.
-- **`history` keeps every tick**, so a user interface can scroll back. `rewind(tick)` returns to an
-  earlier tick and drops the later ones, and `reset()` starts again.
+- **Sticky inputs.** `step({ coin: true })` keeps `coin` true until explicitly set to `false`, matching KIELER.
+- **Complete `values`.** Contains all inputs, outputs and chart variables after the tick.
+- **Shared ids.** `active`, `entered`, `exited` and `taken` match the ids written by the diagram package.
+- **History and rewind.** `history` records every tick; `rewind(tick)` reverts and truncates; `reset()` restarts.
 
 ### Signals
 
-A signal is present or absent in each tick, and a valued signal also carries a value:
+Signals are present or absent per tick; valued signals also carry a value:
 
 <Sample file="beeper.sctx" />
 
@@ -139,137 +115,113 @@ A signal is present or absent in each tick, and a valued signal also carries a v
 
 <Run code={beeper} steps={[{}, { press: true }, { press: false }, { press: true }]} layout={{}} caption="Four ticks of `Beeper`. In the timing diagram a signal's lane is filled in the ticks it is present; `beep` keeps its last value, 1, while it is absent in tick 3." />
 
-`present` says which signals were present, and `values` holds a valued signal's value under the signal's
-name. `pool` is the same tick under the names KIELER's simulation uses, where the signal `beep` is two
-entries: `beep` for its presence and `beep_val` for its value. Use `pool` when your data has to match
-KIELER's, for example in a [trace file](/packages/trace/).
+`present` tracks signal presence and `values` holds a valued signal's value. `pool` uses KIELER's split
+naming (`beep` for presence, `beep_val` for value), useful for [trace files](/packages/trace/).
 
 ### Catch misspelt inputs
 
-By default `step()` accepts any input name, as KIELER's simulation does, so a typo runs without
-complaint and changes nothing. In tests, turn on `strict`:
+By default `step()` ignores unknown input names, matching KIELER. Enable `strict` in tests to throw on typos:
 
 <Sample file="engine/strict.mjs" output />
 
 ### Random numbers
 
-`random()` gives the numbers of C's `rand()` as KIELER's simulation draws them: the same sequence in
-every run, until the chart calls `randomize()`. That seeds the generator from the clock, in KIELER with
-`srand(time(NULL))` and here with the same second, so from then on every run has its own numbers.
+`random()` follows C's `rand()` until `randomize()` seeds it from the clock (`srand(time(NULL))`).
 
 <Sample file="dice.sctx" />
 
-Each tick's result lists the seeds its `randomize()` calls used. Give them to another simulation with
-`replaySeeds()` and it repeats the run; give a number as the `seed` option and every call seeds with it:
+Each tick records the seeds used; pass them to `replaySeeds()` to reproduce a run, or fix `seed` to a number:
 
 <Sample file="engine/random.mjs" output />
 
 ### Run-time errors
 
-Some charts compile and then fail while running: a division by zero, an array index out of range. The
-tick that fails carries the error, and the simulation stops there, as KIELER's does:
+Run-time failures (such as division by zero or out-of-range array indices) attach to `tick.error` and halt
+the simulation:
 
 <Sample file="divide.sctx" />
 
 <Sample file="engine/runtime-error.mjs" output />
 
-A chart that does not compile can be given to `createSimulation()` too: every `step()` then returns the
-first compile error as its `error`, so code that shows a tick's error needs no special case.
+Passing a non-compiling `CompileResult` to `createSimulation()` also works: every `step()` reports the first
+compile error in `error`.
 
 ## Explain a tick
 
-`describeTick()` turns a tick into sentences, the ones the guide's simulations show under each tick.
-`elementName()` gives a readable name for any id, and `tick.log` lists what the engine did in the tick,
-step by step: each trigger it checked and what it saw, each transition it took, each variable it wrote.
+`describeTick()` formats a tick as sentences (pass `{ markdown: true }` for code spans), `elementName()`
+gives readable labels for ids, and `tick.log` records every evaluated trigger, transition and write:
 
 <Sample file="engine/explain.mjs" output />
 
-With `{ markdown: true }` the sentences put names and values in code spans, ready for a Markdown
-renderer.
-
 ## Generate C
 
-`generateC(result)` returns a header and a C file for the chart. They have the shape KIELER's compiler
-gives its C code: a struct for the chart's data, and `reset()`, `logic()` and `tick()`.
+`generateC(result)` emits a KIELER-style header and C file with a `TickData` struct plus `reset()`, `logic()`
+and `tick()`.
 
 <Sample file="engine/generate-c.mjs" output />
 
-The first members of the struct are your chart's variables, under their own names. The members that
-start with `_` are the generated state of the chart: leave them alone. To run the chart, call `reset()`
-once, then for each tick set the inputs, call `tick()` and read the outputs. The quick start has a
-[complete `main.c`](/packages/quick-start/#generate-c), and the guide's [C code and the tick
-function](/advanced/code-generation/) explains the generated code line by line.
+Your chart variables appear first in the struct; `_`-prefixed members are internal state. Call `reset()`
+once, then set inputs, call `tick()` and read outputs. See [Quick start](/packages/quick-start/#generate-c)
+for a complete `main.c` and [C code and the tick function](/advanced/code-generation/) for a walkthrough.
 
-Options: `naming` puts the chart's name in front of (`'prefix'`) or behind (`'suffix'`) the function and
-struct names, so that the code of two charts links into one program, or sets each name; `fileName` names
-the two files; `comments: false` leaves out the comments that name the source states; and
-`takenTransitions` adds the counters KIELER's simulation uses. `c.variables` says where each of your
-variables lives in the struct.
-
-The generated code is checked the way the simulation is: for every recorded KIELER run and for thousands
-of random charts, it is built with `gcc` and must give the values KIELER gives, tick by tick.
+Options include `naming` (`'prefix'`, `'suffix'` or custom names to link multiple charts), `fileName`,
+`comments: false` and `takenTransitions`. `c.variables` maps each variable to its struct member. Generated C
+is verified with `gcc` against all recorded KIELER runs and thousands of random charts.
 
 ## Parse without compiling
 
-`parse(source)` only reads the syntax. It is the cheapest call, enough for an outline, a formatter or a
-syntax check, and it gives the same tree `compile()` puts in `program`:
+`parse(source)` checks syntax only and returns the same `Program` tree as `compile()`:
 
 <Sample file="engine/parse.mjs" output />
 
-A `Program` has `charts`. A chart is a `State`, and a state has `regions`, each with `states`, and
-`transitions`, in the order of their priority. Every node has a `span`. The [API
-reference](/packages/engine/api/#the-model) lists the tree.
+A `Program` holds `charts` (`State` nodes) containing `regions` and priority-ordered `transitions`, each
+with a `span` (see [The model](/packages/engine/api/#the-model)).
 
-`parseExpression()` reads one expression or effect on its own, with KIELER's grammar, and
-`formatExpressionParenthesised()` shows how KIELER grouped it:
+`parseExpression()` parses standalone expressions or effects, and `formatExpressionParenthesised()` shows
+KIELER's grouping:
 
 <Sample file="engine/expression.mjs" output />
 
 ## Element ids
 
-Every state, region, transition and variable has an id: a string that is unique in the file and stays
-the same while the text around it is edited. Ticks report them, diagnostics name them, and the diagram
-package writes them on what it draws.
-
-Point at an id to see what it names, or at a part of the diagram to see its id:
+Every state, region, transition and variable has a stable, file-unique id shared across ticks, diagnostics
+and diagrams. Hover an id or diagram element below:
 
 <IdExplorer code={turnstile} />
 
-| Element | Id | Example |
+| Element | Form | Example |
 | --- | --- | --- |
-| Chart | its name | `Turnstile` |
-| State | parent state, `.`, name | `Turnstile.Locked` |
-| Region | parent state, `:`, its name or its position | `Turnstile:0` |
-| Transition | source state, `->`, its priority | `Turnstile.Locked->1` |
-| Variable | the state that declares it, `$`, name | `Turnstile$coin` |
-| Local action | state, `!`, its kind and position | `Lamp.On!entry0` |
-| Inside a referenced chart | reference state, `/`, the id in that chart | `Panel.Run/Blinker.On` |
+| Chart | name | `Turnstile` |
+| State | `<parent>.<name>` | `Turnstile.Locked` |
+| Region | `<parent>:<name\|index>` | `Turnstile:0` |
+| Transition | `<source>-><priority>` | `Turnstile.Locked->1` |
+| Variable | `<declaringState>$<name>` | `Turnstile$coin` |
+| Local action | `<state>!<kind><index>` | `Lamp.On!entry0` |
+| Referenced element | `<refState>/<innerId>` | `Panel.Run/Blinker.On` |
 
 ## Other entry points
 
-Most code imports from `@sccharts-lab/engine`. Three smaller entry points exist for tools that want one
-part without the rest:
+Subpath imports let tools load individual pieces without the compiler:
 
-| Import | What it has |
+| Import | Contents |
 | --- | --- |
-| `@sccharts-lab/engine/types` | The types of the tree and of a tick, without any code. |
-| `@sccharts-lab/engine/lexer` | `lex()` and `KEYWORDS`, for a syntax highlighter, without the compiler. |
-| `@sccharts-lab/engine/format` | KIELER's labels: how its diagrams print a transition, a declaration, an expression. |
+| `@sccharts-lab/engine/types` | AST and tick types only (zero runtime code). |
+| `@sccharts-lab/engine/lexer` | `lex()` and `KEYWORDS` for syntax highlighting. |
+| `@sccharts-lab/engine/format` | KIELER-style transition, declaration and expression labels. |
 
-The lexer gives the tokens of a text with their offsets:
+Lexing tokens with offsets:
 
 <Sample file="engine/lexer.mjs" output />
 
-The formatter prints parts of the tree the way KIELER's diagrams label them:
+Formatting tree nodes as KIELER labels:
 
 <Sample file="engine/format.mjs" output />
 
 <Aside type="caution" title="Do not import from /internal">
-`@sccharts-lab/engine/internal` exists for the other `@sccharts-lab` packages. It can change in any
-release, without notice.
+`@sccharts-lab/engine/internal` is reserved for sibling `@sccharts-lab` packages and may change without notice.
 </Aside>
 
 ## Next
 
-The [API reference](/packages/engine/api/) lists every function, option and type. To draw what you have
-compiled, go on to the [diagram package](/packages/diagram/).
+See the [API reference](/packages/engine/api/) for all exports, or continue to the
+[diagram package](/packages/diagram/).

@@ -1,6 +1,6 @@
 ---
 title: "Embed"
-description: "@sccharts-lab/embed: a live SCCharts chart on any page with the <sccharts-lab-chart> element, typed methods and events to drive it, and the protocol behind it."
+description: "@sccharts-lab/embed: embed live SCCharts via <sccharts-lab-chart> with typed methods, events and postMessage protocol."
 ---
 
 import { Aside } from '@astrojs/starlight/components'
@@ -11,117 +11,97 @@ import Sample from '~components/packages/Sample.astro'
 
 <PackageFacts name="embed" />
 
-The embed package puts a live chart on a page: its diagram, its simulation and, if you like, its editor.
-It does not ship the engine to your page. The `<sccharts-lab-chart>` element makes a frame of SCCharts
-Lab's own embed page, sizes the frame to its content, and turns the messages between the two into methods
-and events. The package is that element, about 4 kB gzipped, with types.
+Adds a live chart (diagram, simulation and optional editor) to any web page via `<sccharts-lab-chart>`
+(~4 kB gzipped, with types). It frames SCCharts Lab's embed page, auto-sizes to fit, and bridges
+`postMessage` to typed methods and events, without shipping the engine.
 
 <EmbedDemo example="learn/first-chart/dimmer" caption="One `<sccharts-lab-chart>` element. Press `button` in the simulation, or open the chart in the playground." />
 
-Choose it over the [engine](/packages/engine/) and [diagram](/packages/diagram/) packages when you want a
-finished, interactive chart and have no need to build the interface yourself.
+Use this instead of [engine](/packages/engine/) and [diagram](/packages/diagram/) when you want a ready-made
+interactive widget.
 
 ## With a script tag
 
-No build step and no install: load the script from a CDN, then use the element anywhere on the page.
+Load from a CDN with no install or build step:
 
 <Sample file="embed/tag.html" title="page.html" />
 
-The chart comes from one of three places: an example of the guide (`example`), a `.sctx` file beside your
-page (`src`), or text written inside the element. The guide's [Embedding charts](/reference/embed/) is
-the full manual for page authors: every attribute, the plain iframe for pages that cannot load scripts,
-and sandboxed course platforms.
+Supply a chart via a guide `example`, a `.sctx` URL (`src`), or inline text. See
+[Embedding charts](/reference/embed/) for all attributes, plain iframes and sandboxed course platforms.
 
 <Aside type="tip" title="Pin the version">
-`@0.3` in the address keeps the page on the 0.3 releases. The same script is also served, always at its
-newest, as `https://sccharts.jmw.nz/embed.js`.
+`@0.3` pins the 0.3 release line. For the latest build, use `https://sccharts.jmw.nz/embed.js`.
 </Aside>
 
 ## With a bundler
-
-Install the package and register the element yourself:
 
 <Install packages="@sccharts-lab/embed" />
 
 <Sample file="embed/bundler.ts" title="main.ts" />
 
-`define()` registers `<sccharts-lab-chart>` once, however often it is called. Importing
-`@sccharts-lab/embed/loader` does the same as a side effect. The package imports nothing else and can be
-imported where there is no DOM, for example while a page is rendered on a server: only `define()` needs a
-browser.
-
-In TypeScript, `document.querySelector('sccharts-lab-chart')` and `document.createElement()` already
-know the element's type.
+`define()` registers `<sccharts-lab-chart>` idempotently (or import `@sccharts-lab/embed/loader` for
+auto-registration). Only `define()` touches the DOM, so imports are SSR-safe. `document.querySelector` and
+`document.createElement` automatically infer `SCChartsLabChart`.
 
 ## Drive the chart
 
-The element's methods send a command to the chart and resolve with its answer. The buttons under this
-chart belong to the page, not to the chart: each calls `step()` with one input.
+Each method sends a command to the iframe and resolves with its reply:
 
 <EmbedDemo example="showcase/abro" view="diagram" api={['A', 'B', 'R']} height={340} caption="The page steps ABRO through the element's methods. Press A, then B, and `O` is emitted. R starts it again." />
 
-| Method | Resolves with | What it does |
+| Method | Resolves with | Effect |
 | --- | --- | --- |
-| `step(inputs?)` | the tick | Sets these inputs, then runs one tick. |
-| `setInputs(inputs)` | the tick shown | Sets inputs for the next tick without running it. |
-| `reset()` | tick 0 | Back to before the first tick. |
-| `rewind(tick)` | that tick | Shows an earlier tick. The later ones stay, and the next step replays them. |
-| `setSource(text)` | the compile | Replaces the chart. The simulation starts again. |
-| `setFiles(files, active?)` | the compile | Opens a project of several files. |
-| `selectChart(name)` | the compile | Shows another chart of the file. |
-| `getState()` | `{ compiled, tick }` | What the chart shows now. |
+| `step(inputs?)` | tick | Sets inputs and runs one tick. |
+| `setInputs(inputs)` | current tick | Sets inputs without stepping. |
+| `reset()` | tick 0 | Resets to before tick 1. |
+| `rewind(tick)` | that tick | Views an earlier tick; later ticks remain until next step. |
+| `setSource(text)` | compile | Replaces chart source and resets simulation. |
+| `setFiles(files, active?)` | compile | Loads a multi-file project. |
+| `selectChart(name)` | compile | Switches to another chart in the file. |
+| `getState()` | `{ compiled, tick }` | Returns current state. |
 
-`ready` is a promise that resolves once the chart is live. Methods called before that wait for it, so you
-do not have to. `compiled` and `tick` hold the latest compile and tick, and `iframe` is the frame itself.
-
-As in the engine, inputs keep their values from tick to tick, and values use KIELER's names: a valued
-signal `V` is `V` for its presence and `V_val` for its value. A name that is not an input of the chart is
-refused, with a message, and nothing runs.
+Methods wait automatically for `ready`. Latest values are cached on `compiled` and `tick`; `iframe` exposes
+the frame element. Inputs are sticky and use KIELER naming (`V` and `V_val`); unknown input names reject.
 
 ## Listen to it
 
-The element fires events as the chart changes, whoever changed it: your code, or the reader using the
-chart's own controls. In TypeScript each event's `detail` is typed.
+Events fire on any state change (from your code or user clicks), with typed `detail` payloads:
 
 <Sample file="embed/events.ts" title="main.ts" />
 
-| Event | When | `detail` |
+| Event | Fires when | `detail` |
 | --- | --- | --- |
-| `ready` | The chart is live. | `view`, `compiled`, `tick` |
-| `compiled` | The chart was compiled again: it was edited or replaced. | `ok`, `chart`, `charts`, `diagnostics`, `inputs`, `outputs` |
-| `tick` | The tick shown changed: a step, Back, Reset, a new chart. | `tick`, `ticks`, `values`, `present`, `active`, `entered`, `taken`, `printed`, `terminated`, `error` |
-| `resize` | The content's height changed. | `height` |
-| `error` | A command could not run, or a file could not be fetched. | `message` |
+| `ready` | Chart is live. | `view`, `compiled`, `tick` |
+| `compiled` | Chart was edited or replaced. | `ok`, `chart`, `charts`, `diagnostics`, `inputs`, `outputs` |
+| `tick` | Displayed tick changed. | `tick`, `ticks`, `values`, `present`, `active`, `entered`, `taken`, `printed`, `terminated`, `error` |
+| `resize` | Content height changed. | `height` |
+| `error` | Command refused or fetch failed. | `message` |
 
 ## A frame of your own
 
-The element is a convenience. Underneath, an embed is a page, `https://sccharts.jmw.nz/embed/`, with its
-options in the address, that talks to the page around it with `postMessage`. The package exports both
-halves, typed, for code that writes the frame itself: a server that renders the `<iframe>` tag, a framework
-component, a test.
+Underneath, the element wraps `https://sccharts.jmw.nz/embed/` with query options and `postMessage`. Both
+halves are exported typed for custom frames, SSR or tests:
 
 <Sample file="embed/iframe.mjs" output />
 
-Every message, both ways, is an object in one envelope, `{ type: 'sccharts-lab', version: 1, ... }`. Your
-page sends a `command`; the embed answers with an `event`. A command with an `id` gets a `reply` event
-with the same `id`. A whole exchange:
+Messages share the envelope `{ type: 'sccharts-lab', version: 1, ... }`. Send a `command` (optional `id`
+produces a matching `reply` event) and listen for `event`s:
 
 <Sample file="embed/postmessage.ts" title="main.ts" />
 
-The embed only listens to the page that frames it, ignores every message that is not a command in the
-envelope, and answers a malformed command with an error. A page cannot break it, and nothing in a message
-is ever evaluated.
+The embed only accepts messages from its parent window, ignores non-envelope payloads, rejects malformed
+commands with an error, and never evaluates message strings.
 
 ## Entry points
 
-| Import | What it has |
+| Import | Contents |
 | --- | --- |
-| `@sccharts-lab/embed` | Everything: the element, the options and the protocol. |
-| `@sccharts-lab/embed/loader` | Nothing to import: it registers the element as a side effect. |
-| `@sccharts-lab/embed/options` | The embed's options and address: `embedUrl()`, `parseEmbedQuery()`. |
-| `@sccharts-lab/embed/protocol` | The messages: `envelope()`, `parseCommand()`, `parseEvent()`, and their types. |
-| `@sccharts-lab/embed/embed.min.js` | The element as one script for a script tag: the file the CDN serves. |
+| `@sccharts-lab/embed` | Full package: element, options and protocol. |
+| `@sccharts-lab/embed/loader` | Side-effect registration of `<sccharts-lab-chart>`. |
+| `@sccharts-lab/embed/options` | `embedUrl()`, `parseEmbedQuery()` and option helpers. |
+| `@sccharts-lab/embed/protocol` | `envelope()`, `parseCommand()`, `parseEvent()` and types. |
+| `@sccharts-lab/embed/embed.min.js` | Standalone CDN bundle. |
 
 ## Next
 
-The [API reference](/packages/embed/api/) lists the element's members, the options and every message.
+See the [API reference](/packages/embed/api/) for all element members, options and protocol messages.

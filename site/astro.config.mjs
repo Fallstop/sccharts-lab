@@ -146,8 +146,8 @@ export default defineConfig({
                 { label: 'Start here', items: [{ autogenerate: { directory: 'start' } }] },
                 // Learn chapters are numbered in the sidebar and in each chapter's ruler (PageTitle).
                 { label: 'Learn', items: [{ autogenerate: { directory: 'learn', attrs: { class: 'sc-step' } } }] },
-                { label: 'Going further', items: [{ autogenerate: { directory: 'advanced' } }] },
-                { label: 'Patterns', items: [{ autogenerate: { directory: 'patterns' } }] },
+                { label: 'Going further', collapsed: true, items: [{ autogenerate: { directory: 'advanced' } }] },
+                { label: 'Patterns', collapsed: true, items: [{ autogenerate: { directory: 'patterns' } }] },
                 { label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
                 // The npm packages' documentation, a section of its own: packages-nav.ts gives its pages a sidebar of
                 // only these entries and the guide's pages one collapsed group with a link per entry.

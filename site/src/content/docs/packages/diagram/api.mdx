@@ -1,15 +1,13 @@
 ---
 title: "Diagram API"
-description: "Every function, option and type of @sccharts-lab/diagram: layout, rendering, highlighting, the layout's data, and the stylesheet's custom properties."
+description: "API reference for @sccharts-lab/diagram: layout, SVG rendering, highlighting, layout data types and CSS custom properties."
 ---
 
 import PackageFacts from '~components/packages/PackageFacts.astro'
 
 <PackageFacts name="diagram" api />
 
-Everything here is imported from `@sccharts-lab/diagram` unless a section names another entry point. The
-[guide](/packages/diagram/) shows the calls at work. The signatures and tables on this page are checked
-against the package's source.
+Imported from `@sccharts-lab/diagram` unless noted. See the [guide](/packages/diagram/) for usage examples.
 
 ## Drawing
 
@@ -19,8 +17,7 @@ against the package's source.
 function chartToSvg(chart: State, options?: LayoutOptions & RenderOptions): Promise<string>
 ```
 
-`layoutChart()`, then `renderSvg()`: a chart's diagram as SVG markup. `chart` is a root `State` from the
-engine's `compile()` or `parse()`. The options are those of both steps.
+Runs `layoutChart()` then `renderSvg()` on a root `State` from `compile()` or `parse()`.
 
 ### `layoutChart()`
 
@@ -28,28 +25,27 @@ engine's `compile()` or `parse()`. The options are those of both steps.
 function layoutChart(chart: State, options?: LayoutOptions): Promise<DiagramLayout>
 ```
 
-Lays a chart out in KIELER's notation. Without `options.elk` it loads elkjs's bundled build on first use
-and runs it on the calling thread. The one exported by `@sccharts-lab/diagram/layout` is the same
-function without that default: `elk` is required, and ELK's bundled build stays out of your bundle.
+Lays out a chart in KIELER's notation. Lazily loads bundled elkjs on the calling thread unless `options.elk`
+is passed. `@sccharts-lab/diagram/layout` omits bundled ELK (`elk` required).
 
 ### `LayoutOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `elk?` | `ElkLike` | The ELK instance to lay out with: `workerElk()`, or elkjs's own `ELK`. |
-| `measure?` | `TextMeasurer` | How wide a text is. Default: the built-in width table of the diagram's fonts. |
-| `program?` | `Program` | The parsed file the chart belongs to: its other charts, declarations and pragmas. |
-| `charts?` | `State[]` | Charts of imported files, for references to them. |
-| `format?` | `FormatContext` | The engine's formatter context. Default: built from `program`. |
-| `userLabels?` | `boolean` | Show a transition's `label "..."` in place of its trigger and effects. Default `true`, as KIELER. |
-| `comments?` | `boolean` | Draw `/** ... */` comments as comment boxes. Default `true`. |
+| `elk?` | `ElkLike` | ELK instance (`workerElk()` or elkjs `ELK`). |
+| `measure?` | `TextMeasurer` | Text width measurer. Default: built-in font width table. |
+| `program?` | `Program` | Enclosing parsed file (for sibling charts and pragmas). |
+| `charts?` | `State[]` | Imported charts for reference states. |
+| `format?` | `FormatContext` | Engine formatter context. Default: built from `program`. |
+| `userLabels?` | `boolean` | Show transition `label "..."` instead of trigger/effects. Default `true`. |
+| `comments?` | `boolean` | Draw `/** ... */` comment boxes. Default `true`. |
 | `declarations?` | `boolean` | Show declarations. Default `true`. |
 | `actions?` | `boolean` | Show entry, during, exit and suspend actions. Default `true`. |
-| `direction?` | `LayoutDirection` | Which way states flow. Default `'HV'`. |
-| `labelWidth?` | `number` | Where transition labels wrap, in diagram units. Default 200, as KIELER; 0 never wraps. |
-| `collapsed?` | `Iterable<string>` | Ids of regions to draw collapsed, besides those annotated `@collapse`. |
-| `references?` | `'collapsed' \| 'expanded' \| Iterable<string>` | Reference states: closed boxes (the default), the referenced chart drawn inside, or the ids of those to expand. |
-| `dataflowCircuit?` | `boolean` | Draw dataflow regions as a circuit (the default) or as a list of equations. |
+| `direction?` | `LayoutDirection` | State flow direction. Default `'HV'`. |
+| `labelWidth?` | `number` | Transition label wrap width in diagram units. Default `200`; `0` disables wrapping. |
+| `collapsed?` | `Iterable<string>` | Region ids to collapse (in addition to `@collapse`). |
+| `references?` | `'collapsed' \| 'expanded' \| Iterable<string>` | Reference states: closed (default), expanded, or specific ids to expand. |
+| `dataflowCircuit?` | `boolean` | Render dataflow regions as circuits (default) or equation lists. |
 
 ### `LayoutDirection`
 
@@ -57,8 +53,8 @@ function without that default: `elk` is required, and ELK's bundled build stays 
 type LayoutDirection = 'HV' | 'VH' | 'down' | 'right'
 ```
 
-`'HV'`: left to right at the top level, alternating with depth, KIELER's default. `'VH'`: the same,
-starting downwards. `'down'` and `'right'`: one direction at every depth.
+`'HV'` (default): horizontal at top level, alternating with depth. `'VH'`: starts vertical. `'down'` and
+`'right'`: fixed at every depth.
 
 ### `renderSvg()`
 
@@ -66,23 +62,23 @@ starting downwards. `'down'` and `'right'`: one direction at every depth.
 function renderSvg(layout: DiagramLayout, options?: RenderOptions): string
 ```
 
-Draws a layout: an `<svg>` element as a string. A pure function of its arguments, with no dependencies.
-Also at `@sccharts-lab/diagram/render`, alone.
+Pure function converting a layout into an `<svg>` string, with zero dependencies. Also at
+`@sccharts-lab/diagram/render`.
 
 ### `RenderOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `fit?` | `'natural' \| 'width' \| 'none'` | How the SVG sizes itself. `'natural'` (the default): as wide as its container, at most its natural width. `'width'`: always the container's width. `'none'`: its natural size, fixed. |
-| `minScale?` | `number` | With `'natural'` or `'width'`: never smaller than this fraction of the natural size, so a wide chart scrolls in its frame and stays readable. |
-| `scale?` | `number` | The natural size, relative to diagram units. Default 1.25. |
-| `idPrefix?` | `string` | Prefix of the ids inside the SVG. Must differ between the diagrams on one page. Default: from the chart's name. |
-| `title?` | `string` | The accessible name. Default: `SCChart <name>`. |
-| `className?` | `string` | More classes on the `<svg>`. |
-| `classes?` | `Record<string, string[]>` | Highlight classes by element id, drawn into the markup. |
-| `regionCorner?` | `boolean` | Draw KIELER's collapse corner on regions. Default `true`. |
-| `shadows?` | `boolean` | Draw the states' shadows. Default `true`. |
-| `stylesheet?` | `string` | CSS to put inside the SVG, for a file that stands alone. |
+| `fit?` | `'natural' \| 'width' \| 'none'` | `'natural'` (default, up to container width), `'width'` (fill width), `'none'` (fixed). |
+| `minScale?` | `number` | Minimum scale for `'natural'`/`'width'` (enables scrolling on wide charts). |
+| `scale?` | `number` | Natural scale factor. Default `1.25`. |
+| `idPrefix?` | `string` | Internal SVG id prefix (unique per page). Default: chart name. |
+| `title?` | `string` | Accessible title. Default: `SCChart <name>`. |
+| `className?` | `string` | Extra `<svg>` classes. |
+| `classes?` | `Record<string, string[]>` | Highlight classes baked into SVG. |
+| `regionCorner?` | `boolean` | Draw region collapse corner. Default `true`. |
+| `shadows?` | `boolean` | Draw state shadows. Default `true`. |
+| `stylesheet?` | `string` | Embedded CSS for standalone SVG. |
 
 ### `workerElk()`
 
@@ -90,12 +86,12 @@ Also at `@sccharts-lab/diagram/render`, alone.
 function workerElk(workerUrl: string | { readonly href: string }): ElkLike
 ```
 
-An ELK that lays out in a Web Worker. `workerUrl` is the address of elkjs's `elk-worker.min.js`, as a
-string or a `URL`. Pass the result as `elk`. Browsers only. Also at `@sccharts-lab/diagram/layout`.
+Web Worker ELK adapter taking the URL of elkjs's `elk-worker.min.js`. Browsers only. Also at
+`@sccharts-lab/diagram/layout`.
 
 ### `ElkLike`
 
-What `layoutChart()` needs of ELK: elkjs's `ELK` instance fits.
+Minimal ELK interface compatible with elkjs's `ELK`.
 
 | Property | Type | Description |
 | --- | --- | --- |
@@ -103,7 +99,7 @@ What `layoutChart()` needs of ELK: elkjs's `ELK` instance fits.
 
 ## Highlighting
 
-Also at `@sccharts-lab/diagram/highlight`, alone, for a page whose SVG was rendered elsewhere.
+Also exported alone at `@sccharts-lab/diagram/highlight`.
 
 ### `tickClasses()`
 
@@ -111,8 +107,7 @@ Also at `@sccharts-lab/diagram/highlight`, alone, for a page whose SVG was rende
 function tickClasses(tick: Pick<TickResult, 'active' | 'entered' | 'exited' | 'taken'>): ClassMap
 ```
 
-The highlight classes for a tick of the engine's simulation: `is-active`, `is-entered` and `is-exited` on
-states, `is-taken` on transitions.
+Maps a simulation tick to `is-active`, `is-entered`, `is-exited` (states) and `is-taken` (transitions).
 
 ### `mergeClasses()`
 
@@ -120,7 +115,7 @@ states, `is-taken` on transitions.
 function mergeClasses(...maps: (ClassMap | undefined)[]): ClassMap
 ```
 
-Several class maps as one. An element named in more than one gets the classes of each.
+Merges class maps, combining classes per element id.
 
 ### `applyClasses()`
 
@@ -128,9 +123,8 @@ Several class maps as one. An element named in more than one gets the classes of
 function applyClasses(root: ParentNode, classes: ClassMap, managed?: readonly string[]): void
 ```
 
-Sets highlight classes on a drawn diagram. `root` is the `<svg>` or any element around it. Every element
-with a `data-id` first loses the `managed` classes (default: `HIGHLIGHT_CLASSES`), then gains the ones
-listed for its id.
+Clears `managed` classes (default `HIGHLIGHT_CLASSES`) from every `[data-id]` element under `root`, then
+applies `classes`.
 
 ### `ClassMap`
 
@@ -138,12 +132,12 @@ listed for its id.
 type ClassMap = Record<string, string[]>
 ```
 
-Class names by element id.
+CSS classes keyed by element id.
 
 ### `HIGHLIGHT_CLASSES`
 
-`['is-active', 'is-entered', 'is-exited', 'is-taken', 'is-focus', 'is-error', 'is-dimmed']`: the classes
-`diagram.css` styles and `applyClasses()` manages. `HighlightClass` is the type of one of them.
+`['is-active', 'is-entered', 'is-exited', 'is-taken', 'is-focus', 'is-error', 'is-dimmed']`: classes styled
+by `diagram.css` and managed by `applyClasses()`. Member union type: `HighlightClass`.
 
 ### `elementsAt()`
 
@@ -151,8 +145,7 @@ Class names by element id.
 function elementsAt(layout: DiagramLayout, offset: number): string[]
 ```
 
-The ids of the elements whose source text contains `offset`, the innermost first. `offset` is a UTF-16
-index into the source, as an editor's cursor.
+Element ids whose source span contains UTF-16 `offset`, innermost first.
 
 ### `spanOf()`
 
@@ -160,11 +153,9 @@ index into the source, as an editor's cursor.
 function spanOf(layout: DiagramLayout, id: string): Span | undefined
 ```
 
-Where a state, region or transition is written in the source.
+Source span of an element id.
 
 ## Measuring text
-
-The layout needs each text's width before it is drawn.
 
 ### `TextMeasurer`
 
@@ -172,15 +163,15 @@ The layout needs each text's width before it is drawn.
 type TextMeasurer = (text: string, style: TextStyle) => number
 ```
 
-The width of `text` in diagram units. Pass your own as `LayoutOptions.measure` to draw in another font.
+Returns `text` width in diagram units. Supply via `LayoutOptions.measure` for custom fonts.
 
 ### `TextStyle`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `size` | `number` | The font size in diagram units. |
-| `bold?` | `boolean` | Bold text. |
-| `mono?` | `boolean` | The monospaced font. |
+| `size` | `number` | Font size in diagram units. |
+| `bold?` | `boolean` | Bold weight. |
+| `mono?` | `boolean` | Monospace font. |
 
 ### `measureWithTable`
 
@@ -188,7 +179,7 @@ The width of `text` in diagram units. Pass your own as `LayoutOptions.measure` t
 const measureWithTable: TextMeasurer
 ```
 
-The default measurer: the built-in width table of Atkinson Hyperlegible Next and Mono, without kerning.
+Default measurer using bundled Atkinson Hyperlegible Next and Mono width tables (unkerned).
 
 ### `lineMetrics()`
 
@@ -196,109 +187,107 @@ The default measurer: the built-in width table of Atkinson Hyperlegible Next and
 function lineMetrics(style: TextStyle): LineMetrics
 ```
 
-The line height and baseline (`{ lineHeight, baseline }`) the layout uses for a text style.
-
-`SANS_FAMILY` and `MONO_FAMILY` are the names of the two font families the width table was made for.
+Returns `{ lineHeight, baseline }` for a text style. `SANS_FAMILY` and `MONO_FAMILY` name the two bundled
+font families.
 
 ## The layout's data
 
-A `DiagramLayout` is plain JSON: positions and sizes in diagram units, with the origin at the top left.
-Also at `@sccharts-lab/diagram/types`.
+Plain JSON geometry in diagram units (top-left origin). Types also at `@sccharts-lab/diagram/types`.
 
 ### `DiagramLayout`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `version` | `1` | Changes when the shape of this data changes. |
-| `chart` | `string` | The chart's id and name. |
-| `width` | `number` | The diagram's width. |
-| `height` | `number` | The diagram's height. |
-| `root` | `StateLayout` | The chart itself, which holds everything else. |
-| `direction` | `LayoutDirection` | The direction it was laid out with. |
-| `shadows?` | `false` | The chart says `@diagram[shadows] false`. |
+| `version` | `1` | Schema version. |
+| `chart` | `string` | Chart id and name. |
+| `width` | `number` | Total width. |
+| `height` | `number` | Total height. |
+| `root` | `StateLayout` | Root chart state. |
+| `direction` | `LayoutDirection` | Layout direction used. |
+| `shadows?` | `false` | Set by `@diagram[shadows] false`. |
 
 ### `StateLayout`
 
-A state's box (`x`, `y`, `width`, `height`, from `Box`) and what is in it.
+Extends `Box` (`x`, `y`, `width`, `height`).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | The state's id. |
-| `name` | `string` | Its name. |
+| `id` | `string` | Element id. |
+| `name` | `string` | State name. |
 | `shape` | `StateShape` | `'root'`, `'superstate'`, `'simple'` or `'connector'`. |
-| `initial` | `boolean` | An initial state, drawn with a thick border. |
-| `final` | `boolean` | A final state, drawn with a double border. |
-| `reference` | `boolean` | An instance of another chart. |
-| `lines` | `TextLine[]` | Its name, or its title, declarations and actions. |
-| `regions` | `RegionLayout[]` | Its regions. |
-| `span?` | `Span` | Where it is written. |
+| `initial` | `boolean` | Initial state (thick border). |
+| `final` | `boolean` | Final state (double border). |
+| `reference` | `boolean` | Referenced chart instance. |
+| `lines` | `TextLine[]` | Title, declarations and actions. |
+| `regions` | `RegionLayout[]` | Child regions. |
+| `span?` | `Span` | Source span. |
 
 ### `RegionLayout`
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | The region's id. |
-| `name?` | `string` | Its name. |
-| `dataflow` | `boolean` | A dataflow region. |
-| `collapsed` | `boolean` | Drawn closed, with only its label. |
-| `direction` | `'RIGHT' \| 'DOWN' \| 'LEFT' \| 'UP'` | The way its states flow. |
-| `states` | `StateLayout[]` | Its states. |
-| `transitions` | `TransitionLayout[]` | The transitions between them. |
-| `span?` | `Span` | Where it is written. |
+| `id` | `string` | Element id. |
+| `name?` | `string` | Region name. |
+| `dataflow` | `boolean` | Dataflow region flag. |
+| `collapsed` | `boolean` | Drawn collapsed (label only). |
+| `direction` | `'RIGHT' \| 'DOWN' \| 'LEFT' \| 'UP'` | State flow direction. |
+| `states` | `StateLayout[]` | Child states. |
+| `transitions` | `TransitionLayout[]` | Transitions between states. |
+| `span?` | `Span` | Source span. |
 
 ### `TransitionLayout`
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | The transition's id. |
-| `source` | `string` | The id of its source state. |
-| `target` | `string` | The id of its target state. |
-| `priority` | `number` | Its priority. |
-| `points` | `Point[]` | Its route: the start, Bézier control points, the end. |
-| `immediate` | `boolean` | Drawn dashed. |
-| `preemption` | `'weak' \| 'strong' \| 'termination'` | Its kind, which decides its decorators. |
-| `label?` | `TransitionLabelLayout` | Its label's box and lines. |
-| `span?` | `Span` | Where it is written. |
+| `id` | `string` | Element id. |
+| `source` | `string` | Source state id. |
+| `target` | `string` | Target state id. |
+| `priority` | `number` | Priority number. |
+| `points` | `Point[]` | Route points (start, Bézier controls, end). |
+| `immediate` | `boolean` | Dashed if `true`. |
+| `preemption` | `'weak' \| 'strong' \| 'termination'` | Determines transition decorators. |
+| `label?` | `TransitionLabelLayout` | Label box and lines. |
+| `span?` | `Span` | Source span. |
 
 ### The other types
 
-| Type | What it is |
+| Type | Description |
 | --- | --- |
 | `Box` | `x`, `y`, `width`, `height`. |
 | `Point` | `x`, `y`. |
 | `StateShape` | `'root' \| 'superstate' \| 'simple' \| 'connector'`. |
-| `TextLine` | A line of text: its place, font size, and its runs. `role` (a `TextRole`) says what it is: a title, a declaration, an action, a label. |
-| `TextRun` | A run of text on a line in one format: a keyword, or ordinary text. |
-| `TransitionLabelLayout` | A transition label's box, lines and the edge's direction at the label (a `LabelDirection`). |
-| `CommentLayout` | A comment box and the line to what it documents. |
-| `DataflowLayout`, `DataflowNodeLayout` | A dataflow region drawn as a circuit: its nodes and wires. |
+| `TextLine` | Positioned text line with `role` (`TextRole`) and formatted runs. |
+| `TextRun` | Uniformly styled text run (keyword or plain text). |
+| `TransitionLabelLayout` | Label box, lines and edge direction (`LabelDirection`). |
+| `CommentLayout` | Comment box and connector line. |
+| `DataflowLayout`, `DataflowNodeLayout` | Circuit nodes and wires for dataflow regions. |
 
-`REFERENCE_SEPARATOR` (from `@sccharts-lab/diagram/layout`) is `'/'`, which joins a reference state's id
-and an id inside the referenced chart: `Panel.Run/Blinker.On`.
+`REFERENCE_SEPARATOR` (`'/'`, from `@sccharts-lab/diagram/layout`) joins a reference state id and an inner
+id (`Panel.Run/Blinker.On`).
 
 ## Stylesheets
 
-| Import | What it is |
+| Import | Purpose |
 | --- | --- |
-| `@sccharts-lab/diagram/diagram.css` | The diagram's styles. Every diagram needs it, on the page or inside the SVG. |
-| `@sccharts-lab/diagram/fonts.css` | The two font families the layout measures with, as `@font-face` rules for the WOFF2 files in the package. |
+| `@sccharts-lab/diagram/diagram.css` | Core diagram styles (required on page or inside SVG). |
+| `@sccharts-lab/diagram/fonts.css` | `@font-face` rules for the bundled WOFF2 fonts. |
 
 ### CSS custom properties
 
-`diagram.css` reads these, on the diagram or any ancestor. Each has KIELER's light colour as its default.
+Read by `diagram.css` on the diagram or any ancestor; defaults match KIELER's light theme.
 
-| Property | Colours |
+| Property | Controls |
 | --- | --- |
-| `--sc-root-fill`, `--sc-root-stroke` | The chart's own box. |
-| `--sc-state-fill`, `--sc-state-fill-end` | A state's fill, a gradient from top to bottom. |
-| `--sc-state-stroke`, `--sc-state-outline`, `--sc-state-text` | A state's border, its outer outline, and its name. |
-| `--sc-superstate-fill`, `--sc-superstate-fill-end` | A superstate's fill. |
-| `--sc-region-fill`, `--sc-region-stroke`, `--sc-region-label` | A region's ground, frame and label. |
+| `--sc-root-fill`, `--sc-root-stroke` | Root chart box. |
+| `--sc-state-fill`, `--sc-state-fill-end` | State vertical fill gradient. |
+| `--sc-state-stroke`, `--sc-state-outline`, `--sc-state-text` | State border, outer outline, name. |
+| `--sc-superstate-fill`, `--sc-superstate-fill-end` | Superstate fill gradient. |
+| `--sc-region-fill`, `--sc-region-stroke`, `--sc-region-label` | Region background, frame, label. |
 | `--sc-keyword`, `--sc-decl-text`, `--sc-action-text` | Keywords, declarations, actions. |
-| `--sc-edge`, `--sc-edge-label`, `--sc-edge-label-bg` | Transitions, their labels, and the ground behind a label. |
-| `--sc-strong-abort`, `--sc-termination`, `--sc-history` | The decorators of a strong abort, a termination and a history transition. |
+| `--sc-edge`, `--sc-edge-label`, `--sc-edge-label-bg` | Transitions, labels, label background. |
+| `--sc-strong-abort`, `--sc-termination`, `--sc-history` | Strong abort, termination, history decorators. |
 | `--sc-comment-fill`, `--sc-comment-stroke`, `--sc-comment-text` | Comment boxes. |
-| `--sc-active-stroke`, `--sc-active-fill`, `--sc-active-glow` | An active state (`is-active`). |
-| `--sc-entered`, `--sc-taken` | A state just entered and a transition that fired. |
-| `--sc-error` | What a diagnostic names (`is-error`). |
-| `--sc-font`, `--sc-font-mono` | The two font stacks. |
+| `--sc-active-stroke`, `--sc-active-fill`, `--sc-active-glow` | Active state (`is-active`). |
+| `--sc-entered`, `--sc-taken` | Entered state and fired transition. |
+| `--sc-error` | Diagnostic target (`is-error`). |
+| `--sc-font`, `--sc-font-mono` | Sans and monospace font stacks. |

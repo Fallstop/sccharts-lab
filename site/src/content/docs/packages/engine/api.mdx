@@ -1,6 +1,6 @@
 ---
 title: "Engine API"
-description: "Every function, option and type of @sccharts-lab/engine: compile, simulate, explain, generate C, and the model of a chart."
+description: "API reference for @sccharts-lab/engine: compiling, simulating, explaining ticks, generating C, AST types, formatting and lexing."
 ---
 
 import { Aside } from '@astrojs/starlight/components'
@@ -8,9 +8,7 @@ import PackageFacts from '~components/packages/PackageFacts.astro'
 
 <PackageFacts name="engine" api />
 
-Everything here is imported from `@sccharts-lab/engine` unless a section names another entry point. The
-[guide](/packages/engine/) shows the calls at work. The signatures and tables on this page are checked
-against the package's source, so they are the ones your editor will show.
+Imported from `@sccharts-lab/engine` unless noted. See the [guide](/packages/engine/) for usage examples.
 
 ## Compiling
 
@@ -20,29 +18,28 @@ against the package's source, so they are the ones your editor will show.
 function compile(source: string, options?: CompileOptions): CompileResult
 ```
 
-Parses a file, resolves its names, checks it with KIELER's rules and prepares its chart for simulation.
-`source` is the text of one `.sctx` file. It never throws: a text that is not a chart gives a result with
-`ok: false`.
+Parses an `.sctx` file, resolves names, runs KIELER checks and prepares simulation. Never throws; invalid
+source returns `ok: false`.
 
 ### `CompileOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `chart?` | `string` | The name of the chart to simulate. Default: the first in the file, as KIELER. |
-| `files?` | `Record<string, string>` | The other files, by file name (`'lib/beep.sctx'`), for `import` and for references to charts in them. |
+| `chart?` | `string` | Chart name to simulate. Default: first in file. |
+| `files?` | `Record<string, string>` | Additional files by path (e.g. `'lib/beep.sctx'`) for `import` and chart references. |
 
 ### `CompileResult`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `ok` | `boolean` | `true` exactly when KIELER accepts the chart. Reading `ok`, `diagnostics`, `sim` or `forCopies` runs the simulator's compilation, once. |
-| `program?` | `Program` | The parsed file. Present whenever the text could be parsed, also when `ok` is `false`. |
-| `chart?` | `State` | The chart that is simulated: the root state of the tree. |
+| `ok` | `boolean` | `true` iff KIELER accepts the chart. First access to `ok`, `diagnostics`, `sim` or `forCopies` compiles lazily. |
+| `program?` | `Program` | Parsed AST (present whenever parseable, even when `ok` is `false`). |
+| `chart?` | `State` | Root `State` of simulated chart. |
 | `diagnostics` | `Diagnostic[]` | Errors, warnings and notes. |
-| `interface` | `VariableInfo[]` | The chart's inputs, outputs and top-level variables, as KIELER's simulation has them. |
-| `index?` | `ModelIndex` | The resolved model: lookups by id, parents, transition targets. |
-| `sim?` | `CompiledChart` | The simulator's own compiled chart. For the other packages; its shape is not part of this API. |
-| `forCopies?` | `ForCopies[]` | The chart's for-regions and the counter value of each copy, when it has any. |
+| `interface` | `VariableInfo[]` | Top-level inputs, outputs and variables. |
+| `index?` | `ModelIndex` | Resolved id, parent and target lookups. |
+| `sim?` | `CompiledChart` | Internal compiled chart for sibling packages. |
+| `forCopies?` | `ForCopies[]` | For-regions and their counter values. |
 
 ### `parse()`
 
@@ -50,13 +47,13 @@ Parses a file, resolves its names, checks it with KIELER's rules and prepares it
 function parse(source: string): ParseResult
 ```
 
-Reads the syntax only: no name resolution, no checks. Never throws. Its diagnostics are syntax errors.
+Syntax-only parse (no name resolution or semantic checks). Never throws.
 
 ### `ParseResult`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `program?` | `Program` | The parsed file, when the text could be read. |
+| `program?` | `Program` | Parsed AST when syntax succeeded. |
 | `diagnostics` | `Diagnostic[]` | Syntax errors and lexical warnings. |
 
 ### `parseExpression()`
@@ -65,18 +62,17 @@ Reads the syntax only: no name resolution, no checks. Never throws. Its diagnost
 function parseExpression(source: string, options?: { as?: StandaloneMode }): ExpressionParseResult
 ```
 
-Parses one expression or effect on its own, exactly as KIELER's grammar reads it inside a chart. With
-`as: 'auto'` (the default) the text is read as an expression if it is one, else as an effect (`x = a + b`,
-`x++`). Names are not resolved. Never throws.
+Parses a standalone expression or effect with KIELER's grammar (no name resolution, never throws).
+`as: 'auto'` (default) tries expression first, then effect.
 
 ### `ExpressionParseResult`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `as` | `'expression' \| 'effect'` | The rule the text was read with. |
-| `expression?` | `Expression` | The expression, when `as` is `'expression'` and the text parsed. |
-| `effect?` | `Effect` | The effect, when `as` is `'effect'` and the text parsed. |
-| `diagnostics` | `Diagnostic[]` | Syntax errors, with spans in the given text. Empty when it parsed. |
+| `as` | `'expression' \| 'effect'` | Grammar rule used. |
+| `expression?` | `Expression` | Parsed expression (`as === 'expression'`). |
+| `effect?` | `Effect` | Parsed effect (`as === 'effect'`). |
+| `diagnostics` | `Diagnostic[]` | Syntax errors (empty on success). |
 
 ### `StandaloneMode`
 
@@ -90,15 +86,15 @@ type StandaloneMode = 'expression' | 'effect' | 'auto'
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `severity` | `Severity` | `'error'`: the chart is rejected. |
-| `message` | `string` | What is wrong, for the person who wrote the chart. |
-| `span?` | `Span` | Where in the source. |
-| `code?` | `string` | A stable name for the kind of problem: `'parse'`, `'unknown-state'`, `'causality-cycle'`. |
-| `hint?` | `string` | One or two sentences on what to do about it. |
-| `related?` | `string[]` | Ids of the states, transitions and regions involved, for marking them in a diagram. |
-| `kieler?` | `string` | KIELER's own message for the same problem, when it has one. |
-| `suggestion?` | `string` | The name the message proposes instead: a quick fix puts it in place of `span`. |
-| `tick?` | `number` | For a run-time error: the tick in which the simulation stopped. |
+| `severity` | `Severity` | `'error'` rejects the chart. |
+| `message` | `string` | Human-readable explanation. |
+| `span?` | `Span` | Source range. |
+| `code?` | `string` | Stable diagnostic code (e.g. `'parse'`, `'unknown-state'`, `'causality-cycle'`). |
+| `hint?` | `string` | Actionable fix hint. |
+| `related?` | `string[]` | Involved element ids for diagram marking. |
+| `kieler?` | `string` | KIELER's original message, if applicable. |
+| `suggestion?` | `string` | Replacement identifier for quick fixes at `span`. |
+| `tick?` | `number` | Tick number for a run-time error. |
 
 ### `Severity`
 
@@ -108,17 +104,16 @@ type Severity = 'error' | 'warning' | 'info'
 
 ### `Span`
 
-A place in the source. Offsets are UTF-16 indices, as JavaScript strings and editors count; lines and
-columns count from 1; the end is exclusive.
+Source range: UTF-16 offsets, 1-based lines and columns, exclusive end.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `start` | `number` | Offset of the first character. |
-| `end` | `number` | Offset after the last character. |
-| `line` | `number` | Line of the start. |
-| `col` | `number` | Column of the start. |
-| `endLine` | `number` | Line of the end. |
-| `endCol` | `number` | Column of the end. |
+| `start` | `number` | Start offset. |
+| `end` | `number` | Exclusive end offset. |
+| `line` | `number` | Start line. |
+| `col` | `number` | Start column. |
+| `endLine` | `number` | End line. |
+| `endCol` | `number` | End column. |
 
 ### `SIMULATOR_CODES`
 
@@ -126,9 +121,8 @@ columns count from 1; the end is exclusive.
 const SIMULATOR_CODES: ReadonlySet<string>
 ```
 
-The codes of the diagnostics that come from KIELER's compilation stage (scheduling, code generation)
-and not from its editor's checks: `'causality-cycle'`, `'instantaneous-loop'`, `'unsupported'` and others.
-A tool that mirrors an editor's live checks can leave these out.
+Diagnostic codes produced by KIELER's compilation stage (scheduling, code generation) rather than live
+editor checks (e.g. `'causality-cycle'`, `'instantaneous-loop'`, `'unsupported'`).
 
 ## Simulating
 
@@ -138,25 +132,25 @@ A tool that mirrors an editor's live checks can leave these out.
 function createSimulation(result: CompileResult, options?: SimulationOptions): Simulation
 ```
 
-A simulation of a compiled chart, before its first tick. For a chart that does not compile, every `step()`
-returns the first error as its `error`.
+Creates a simulation before tick 1. On a failed `CompileResult`, every `step()` reports the first compile
+error in `error`.
 
 ### `SimulationOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `strict?` | `boolean` | `step()` throws on a name that is not an input of the chart, with the input it most likely meant. Off by default, as KIELER's simulation takes any name. |
-| `seed?` | `number \| ((call: SeedCall) => number \| undefined)` | What `randomize()` seeds the random numbers with: one number for every call, or a function asked for each call (`undefined` leaves that call to the default). Default: the clock in whole seconds, as KIELER's `srand(time(NULL))`. A seed is C's `unsigned int`: its low 32 bits. A tick run again after `rewind()` gets the seeds it had, without asking again; `reset()` forgets them. |
-| `address?` | `number` | Where KIELER's struct of the chart's variables lies in memory, for the few charts that make a number of an array's address (the warning `c-address-value`). KIELER's simulation has another address at every start; the default is the one without the system's address randomisation. |
+| `strict?` | `boolean` | Throw on unknown inputs in `step()` with typo suggestions. Default `false`. |
+| `seed?` | `number \| ((call: SeedCall) => number \| undefined)` | 32-bit unsigned seed or callback for `randomize()` (default: whole-second clock). Kept across `rewind()`, cleared on `reset()`. |
+| `address?` | `number` | Simulated struct base address for charts casting array addresses (`c-address-value`). |
 
 ### `SeedCall`
 
-One `randomize()` call of a run, as the `seed` function is asked about it.
+Arguments passed to a `seed` callback for each `randomize()` call.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tick` | `number` | The tick the call runs in, from 1. |
-| `index` | `number` | Its place among the tick's `randomize()` calls, from 0. |
+| `tick` | `number` | 1-based tick number. |
+| `index` | `number` | 0-based call index within the tick. |
 
 ### `replaySeeds()`
 
@@ -164,51 +158,51 @@ One `randomize()` call of a run, as the `seed` function is asked about it.
 function replaySeeds(ticks: readonly { seeds?: readonly number[] }[]): (call: SeedCall) => number | undefined
 ```
 
-The seeds of an earlier run as a `seed` option: `createSimulation(result, { seed: replaySeeds(earlier.history) })`
-seeds every `randomize()` as that run did, tick by tick. A call the earlier run did not make takes the clock.
+Builds a `seed` callback that replays recorded seeds from an earlier run's `history`, falling back to the
+clock for unrecorded calls.
 
 ### `Simulation`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `interface` | `VariableInfo[]` | The chart's variables, as in the compile result. |
-| `tick` | `number` | How many ticks have run. |
-| `history` | `SimTickResult[]` | The result of every tick so far. |
-| `step()` | `(inputs?: Readonly<Record<string, Value \| undefined>>) => SimTickResult` | Runs one tick. An input left out, or `undefined`, keeps its value. |
-| `reset()` | `() => void` | Back to before the first tick. |
-| `rewind()` | `(toTick: number) => void` | Back to the state after tick `toTick` (0: before the first). Later history is dropped. |
-| `takenCounts()` | `(result: TickResult) => number[]` | How often each transition fired in a tick, in the order of KIELER's `taken` counters. |
+| `interface` | `VariableInfo[]` | Chart interface variables. |
+| `tick` | `number` | Completed tick count. |
+| `history` | `SimTickResult[]` | All ticks run so far. |
+| `step()` | `(inputs?: Readonly<Record<string, Value \| undefined>>) => SimTickResult` | Runs one tick; omitted or `undefined` inputs keep their values. |
+| `reset()` | `() => void` | Resets to before tick 1. |
+| `rewind()` | `(toTick: number) => void` | Reverts to state after `toTick` (`0` = initial) and truncates history. |
+| `takenCounts()` | `(result: TickResult) => number[]` | Firing counts per transition in KIELER's `taken` order. |
 
 ### `SimTickResult`
 
-What `step()` returns: a [`TickResult`](#tickresult) with two more properties.
+Extends [`TickResult`](#tickresult) with KIELER pool and local trace maps.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `pool` | `Record<string, PoolValue>` | The tick's values under KIELER's names: a valued signal `V` is `V` (presence) and `V_val` (value). |
-| `trace` | `Record<string, Value>` | Values KIELER's pool has no name for: locals of inner states and regions, members of class instances. Keys come from `traceableVariables()`. |
+| `pool` | `Record<string, PoolValue>` | Values in KIELER pool naming (valued signal `V` splits into `V` and `V_val`). |
+| `trace` | `Record<string, Value>` | Non-pool values (inner locals, class members) keyed by `traceableVariables()`. |
 
 ### `TickResult`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tick` | `number` | The tick's number, from 1. |
-| `inputs` | `Record<string, Value>` | The inputs at the end of the tick. |
-| `ranWith?` | `Record<string, Value>` | The inputs as the tick read them, under KIELER's names. Giving these to `step()` again, tick by tick, repeats the run. |
-| `values` | `Record<string, Value>` | Every input, output and variable after the tick. A valued signal: its value. |
-| `present` | `Record<string, boolean>` | Which signals were present. |
-| `active` | `string[]` | Ids of the states active at the end of the tick, with their ancestors and the chart. |
-| `entered` | `string[]` | Ids of the states entered. |
-| `exited` | `string[]` | Ids of the states left. |
-| `taken` | `string[]` | Ids of the transitions that fired, in order. One can fire more than once. |
-| `actions` | `string[]` | Ids of the entry, during and exit actions that ran. |
-| `terminated` | `boolean` | The chart has terminated, in this tick or an earlier one. |
-| `terminatedNow?` | `boolean` | `true` only in the tick of termination. |
-| `log` | `TraceEvent[]` | What happened, step by step. |
-| `printed` | `string[]` | Text from `print()` effects. |
-| `seeds?` | `number[]` | The seeds the tick's `randomize()` calls used, in the order they ran. Absent when none ran. |
-| `error?` | `Diagnostic` | A run-time failure: division by zero, an array index out of range. |
-| `copies?` | `ForCopyState[]` | For a chart with for-regions: where each copy is. |
+| `tick` | `number` | 1-based tick number. |
+| `inputs` | `Record<string, Value>` | Input values after the tick. |
+| `ranWith?` | `Record<string, Value>` | Pre-tick inputs in KIELER naming (for exact replay). |
+| `values` | `Record<string, Value>` | All variables after the tick (valued signals map to their value). |
+| `present` | `Record<string, boolean>` | Signal presence flags. |
+| `active` | `string[]` | Active state ids (including ancestors and root). |
+| `entered` | `string[]` | Entered state ids. |
+| `exited` | `string[]` | Exited state ids. |
+| `taken` | `string[]` | Fired transition ids in order (may repeat). |
+| `actions` | `string[]` | Executed local action ids. |
+| `terminated` | `boolean` | Chart has terminated. |
+| `terminatedNow?` | `boolean` | `true` only on the terminating tick. |
+| `log` | `TraceEvent[]` | Step-by-step execution log. |
+| `printed` | `string[]` | Output from `print()` effects. |
+| `seeds?` | `number[]` | Seeds used by `randomize()` calls in this tick. |
+| `error?` | `Diagnostic` | Halting run-time error, if any. |
+| `copies?` | `ForCopyState[]` | Per-copy state for for-regions. |
 
 ### `Value`
 
@@ -216,7 +210,7 @@ What `step()` returns: a [`TickResult`](#tickresult) with two more properties.
 type Value = boolean | number | string | Value[] | null
 ```
 
-A value of a chart's variable. An array variable is a nested array; an unset string is `null`.
+Chart variable value (`null` for unset strings; nested arrays for array variables).
 
 ### `PoolValue`
 
@@ -224,8 +218,7 @@ A value of a chart's variable. An array variable is a nested array; an unset str
 type PoolValue = Value | PoolValue[] | { [member: string]: PoolValue }
 ```
 
-A value in KIELER's data pool. An instance of a class or struct is an object of its members, an instance inside
-it an object inside that, and an array of instances an array of such objects.
+KIELER data pool value, including nested class/struct objects and arrays of instances.
 
 ### `TraceEvent`
 
@@ -245,39 +238,38 @@ type TraceEvent =
     | { kind: 'note'; text: string; markdown?: string; related?: string[] }
 ```
 
-One entry of a tick's `log`, in the order the engine worked. `check` is a trigger being evaluated, with
-the values it read in words (`reason`) and as data (`seen`); `take` is a transition firing; `write` and
-`emit` name the transition or action that caused them in `by`; `note` is an explanation in plain words.
+Ordered entry in `tick.log`: state transitions, trigger checks (`reason`/`seen`), writes/emits (`by`), and
+human-readable `note`s.
 
 ### `TraceSeen`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The reference as the trigger writes it: `n`, `a[i]`, `pre(x)`, `val(S)`. |
-| `value` | `Value` | What it read at that moment. |
-| `signal?` | `boolean` | It is a signal's presence: `value` is `true` for present. |
+| `name` | `string` | Reference text as written (`n`, `a[i]`, `pre(x)`, `val(S)`). |
+| `value` | `Value` | Value observed during evaluation. |
+| `signal?` | `boolean` | True for signal presence checks. |
 
 ### `ForCopies`
 
-A for-region and its copies, in `CompileResult.forCopies`.
+For-region copy metadata in `CompileResult.forCopies`.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `region` | `string` | The for-region's id. |
-| `counter` | `string` | The counter's name. |
-| `values` | `number[]` | The counter's value in each copy, in KIELER's order. |
-| `name?` | `string` | The region's name, when it has one. |
+| `region` | `string` | For-region id. |
+| `counter` | `string` | Counter variable name. |
+| `values` | `number[]` | Counter values in KIELER order. |
+| `name?` | `string` | Region name, if named. |
 
 ### `ForCopyState`
 
-One copy of a for-region in a tick, in `TickResult.copies`.
+Per-copy tick state in `TickResult.copies`.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `region` | `string` | The for-region's id. |
-| `value` | `number \| string` | The counter's value in this copy. |
-| `active` | `string[]` | Ids of the states active in this copy at the end of the tick. |
-| `entered` | `string[]` | Ids of the states entered in this copy. |
+| `region` | `string` | For-region id. |
+| `value` | `number \| string` | Copy counter value. |
+| `active` | `string[]` | Active state ids in this copy. |
+| `entered` | `string[]` | Entered state ids in this copy. |
 
 ## Explaining
 
@@ -287,15 +279,14 @@ One copy of a for-region in a tick, in `TickResult.copies`.
 function describeTick(result: TickResult, program: Program, previous?: TickResult, options?: DescribeOptions): string[]
 ```
 
-Sentences about a tick: what was entered, which transitions fired and why, which signals were emitted,
-which outputs changed, and whether the chart terminated or stopped with an error. `previous` is the tick
-before, for saying what changed.
+Summarises a tick as sentences (entered states, fired transitions, emitted signals, changed outputs,
+termination/errors). Pass `previous` to report changes.
 
 ### `DescribeOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `markdown?` | `boolean` | Names, triggers and values in code spans, as inline Markdown. |
+| `markdown?` | `boolean` | Wrap names, triggers and values in inline code spans. |
 
 ### `elementName()`
 
@@ -303,8 +294,8 @@ before, for saying what changed.
 function elementName(id: string, program: Program, options?: DescribeOptions): { name: string; within?: string } | undefined
 ```
 
-A readable name for an id from a tick: `{ name: 'Off → On', within: 'inside Left (a copy of Blinker)' }`.
-`undefined` for an id it does not know.
+Readable label for a tick element id (e.g. `{ name: 'Off → On', within: 'inside Left (a copy of Blinker)' }`),
+or `undefined` if unknown.
 
 ### `traceableVariables()`
 
@@ -312,49 +303,47 @@ A readable name for an id from a tick: `{ name: 'Off → On', within: 'inside Le
 function traceableVariables(result: Pick<CompileResult, 'chart' | 'index' | 'interface'>): TraceableVariable[]
 ```
 
-Every variable of the chart whose value a tick holds, in declaration order: the inputs, the outputs, the
-chart's own variables, and also the locals of its inner states and regions and the members of its class
-instances. It is what the playground offers to show in a timing diagram.
+Lists every inspectable variable (interface variables, inner locals and class members) in declaration order.
 
 ### `TraceableVariable`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `key` | `string` | Where the value is in a tick: a name in `values` when `inPool`, else a key of `trace`. |
-| `name` | `string` | The name as written: `x`, `pt.x`, `deltaT`. |
-| `group` | `'input' \| 'output' \| 'local' \| 'member' \| 'time'` | What kind of variable it is. |
-| `type` | `ValueType` | The declared type. |
-| `simulationType?` | `ValueType` | KIELER's type in a simulation, when it differs: a clock is a `float` or an `int`. |
-| `signal` | `boolean` | It is a signal. |
-| `valued` | `boolean` | It is a valued signal. |
-| `input` | `boolean` | It is an input. |
-| `output` | `boolean` | It is an output. |
-| `dims` | `number[]` | Array sizes, empty for a scalar. |
-| `scope` | `{ kind: 'chart' \| 'state' \| 'region'; id: string; name: string }` | Where it is declared. |
-| `inPool` | `boolean` | KIELER's simulation reports it under this name. |
-| `added?` | `boolean` | KIELER adds it: `deltaT` and `sleepT` of a timed chart. |
-| `member?` | `{ instance: string; member: string }` | For a member of a class or struct instance. |
-| `copy?` | `{ region: string; counter: string; value: number }` | For a local inside a for-region: which copy. |
+| `key` | `string` | Key in `values` (if `inPool`) or `trace`. |
+| `name` | `string` | Display name (`x`, `pt.x`, `deltaT`). |
+| `group` | `'input' \| 'output' \| 'local' \| 'member' \| 'time'` | Variable category. |
+| `type` | `ValueType` | Declared type. |
+| `simulationType?` | `ValueType` | KIELER simulation type when different (e.g. clocks as `float`/`int`). |
+| `signal` | `boolean` | Signal flag. |
+| `valued` | `boolean` | Valued signal flag. |
+| `input` | `boolean` | Input flag. |
+| `output` | `boolean` | Output flag. |
+| `dims` | `number[]` | Array dimensions (empty for scalar). |
+| `scope` | `{ kind: 'chart' \| 'state' \| 'region'; id: string; name: string }` | Declaring scope. |
+| `inPool` | `boolean` | Present in KIELER's data pool. |
+| `added?` | `boolean` | Synthesised by KIELER (e.g. `deltaT`, `sleepT`). |
+| `member?` | `{ instance: string; member: string }` | Enclosing class/struct instance and member name. |
+| `copy?` | `{ region: string; counter: string; value: number }` | Enclosing for-region copy. |
 
 ## The chart's interface
 
 ### `VariableInfo`
 
-One entry of `CompileResult.interface`.
+Entry in `CompileResult.interface`.
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The variable's name. |
-| `id` | `string` | Its id, `Chart$name`. |
-| `type` | `ValueType` | Its type. A clock of a timed chart has KIELER's simulation type, `float` or `int`. |
-| `signal` | `boolean` | It is a signal. |
-| `valued` | `boolean` | It is a signal with a value. |
-| `combine?` | `CombineOperator` | A valued signal's combine operator. |
-| `input` | `boolean` | It is an input. |
-| `output` | `boolean` | It is an output. |
-| `const` | `boolean` | It is a constant. |
-| `dims` | `number[]` | Array sizes, empty for a scalar. |
-| `initialValue?` | `Value` | Its initial value, when it has a constant one. |
+| `name` | `string` | Variable name. |
+| `id` | `string` | Element id (`Chart$name`). |
+| `type` | `ValueType` | Type (clocks use simulation type `float`/`int`). |
+| `signal` | `boolean` | Signal flag. |
+| `valued` | `boolean` | Valued signal flag. |
+| `combine?` | `CombineOperator` | Combine operator for valued signals. |
+| `input` | `boolean` | Input flag. |
+| `output` | `boolean` | Output flag. |
+| `const` | `boolean` | Constant flag. |
+| `dims` | `number[]` | Array dimensions (empty for scalar). |
+| `initialValue?` | `Value` | Evaluated constant initial value, if any. |
 
 ### `extractInterface()`
 
@@ -362,8 +351,7 @@ One entry of `CompileResult.interface`.
 function extractInterface(chart: State, index?: ModelIndex): VariableInfo[]
 ```
 
-The variables declared at the top of a chart, in declaration order with their types as declared. For a
-chart from `parse()`; `compile()` already gives `interface`.
+Extracts top-level declarations from a parsed `State` (`compile()` already populates `interface`).
 
 ### `constantValue()`
 
@@ -371,8 +359,8 @@ chart from `parse()`; `compile()` already gives `interface`.
 function constantValue(e: Expression, index?: ModelIndex, depth?: number): Value | undefined
 ```
 
-The value of a constant expression, or `undefined` when it is not constant. Leave `depth` out: the function
-uses it to follow one constant into another.
+Evaluates a constant expression, returning `undefined` if non-constant. Omit `depth` (internal recursion
+guard).
 
 ## C code
 
@@ -382,186 +370,181 @@ uses it to follow one constant into another.
 function generateC(result: CompileResult, options?: GenerateCOptions): GeneratedC
 ```
 
-C code for a compiled chart, in the shape of KIELER's netlist-based compilation.
+Generates KIELER netlist-style C header and source files for a compiled chart.
 
 ### `GenerateCOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `naming?` | `'default' \| 'prefix' \| 'suffix' \| Partial<CNaming>` | The names of the functions and the struct. `'prefix'` and `'suffix'` add the chart's name (`ABROtick`, `tickABRO`), as KIELER's `#code.naming`; an object sets any of them. Default: the chart's own `#code.naming` pragma, else `tick`, `reset`, `logic`, `TickData`. |
-| `takenTransitions?` | `boolean` | Count the fired transitions in `int _taken_transitions[n]`, as KIELER's simulation does. Off by default. |
-| `comments?` | `boolean` | Comments that name the source states and transitions. On by default. |
-| `fileName?` | `string` | The base name of the two files. Default: the chart's name. |
+| `naming?` | `'default' \| 'prefix' \| 'suffix' \| Partial<CNaming>` | Function/struct naming (`'prefix'`/`'suffix'` or custom). Default: `#code.naming` pragma, else `tick`/`reset`/`logic`/`TickData`. |
+| `takenTransitions?` | `boolean` | Emit `_taken_transitions` counters. Default `false`. |
+| `comments?` | `boolean` | Include state/transition comments. Default `true`. |
+| `fileName?` | `string` | Base file name (default: chart name). |
 
 ### `GeneratedC`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `ok` | `boolean` | Code was generated. |
-| `chart` | `string` | The chart's name. |
-| `files` | `Record<string, string>` | The two files, by name. |
-| `header` | `string` | The header's name, a key of `files`. |
-| `source` | `string` | The C file's name, a key of `files`. |
-| `names` | `CNaming` | The names used for the functions and the struct. |
-| `variables` | `CVariable[]` | The chart's variables in the struct, in struct order. |
-| `instances` | `{ name: string; member: string; ctype: string; pool?: string }[]` | Instances of classes and structs: the struct member and its type. |
-| `poolObjects?` | `{ path: { key: string; dims: number[] }[] }[]` | The class objects of KIELER's data pool, each by the way to it from its pool key (`m`, `c` for an instance `c` inside the instance `m`), every step with its own array sizes. An object is in the pool with or without fields: `{}`, an array of `{}`, `[]` for an array without elements. |
-| `diagnostics` | `Diagnostic[]` | Why there is no code, or what to know about it. |
-| `hostCode` | `boolean` | The chart uses host code, which the C code carries as written. |
-| `simulated` | `boolean` | The engine's simulation runs the chart too. `false` for host code and recursive methods, which only C can run. |
-| `takenTransitions?` | `string[]` | With the `takenTransitions` option: the transition counted by each counter. |
+| `ok` | `boolean` | Generation succeeded. |
+| `chart` | `string` | Chart name. |
+| `files` | `Record<string, string>` | Generated files keyed by name. |
+| `header` | `string` | Header key in `files`. |
+| `source` | `string` | Source key in `files`. |
+| `names` | `CNaming` | Resolved function and struct names. |
+| `variables` | `CVariable[]` | Chart variables in struct order. |
+| `instances` | `{ name: string; member: string; ctype: string; pool?: string }[]` | Class/struct instance members and C types. |
+| `poolObjects?` | `{ path: { key: string; dims: number[] }[] }[]` | Pool object paths with per-step array sizes (including empty `{}`/`[]`). |
+| `diagnostics` | `Diagnostic[]` | Generation errors or notes. |
+| `hostCode` | `boolean` | Contains verbatim C host code. |
+| `simulated` | `boolean` | Runnable in JS simulator (`false` for host code or recursive methods). |
+| `takenTransitions?` | `string[]` | Transition id per counter. |
 
 ### `CNaming`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tick` | `string` | The function that runs one tick. |
-| `reset` | `string` | The function that initialises the struct. |
-| `logic` | `string` | The function `tick` calls for the chart's logic. |
-| `struct` | `string` | The struct's type name. |
+| `tick` | `string` | Tick function name. |
+| `reset` | `string` | Reset function name. |
+| `logic` | `string` | Logic helper function name. |
+| `struct` | `string` | State struct typedef name. |
 
 ### `CVariable`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | The name in the chart: `count`, or `home.count` for a member. |
-| `member` | `string` | The member of the struct: `d->` and this is the C lvalue. |
-| `ctype` | `string` | The C type of one element: `char` for a bool, `int`, `double`, `char*`, or a host type. |
-| `type` | `'bool' \| 'int' \| 'float' \| 'string' \| 'host'` | The chart's type. |
-| `dims` | `number[]` | Array sizes, empty for a scalar. |
-| `input` | `boolean` | It is an input. |
-| `output` | `boolean` | It is an output. |
-| `pool?` | `string` | The name KIELER's simulation reports it under. |
-| `poolObject?` | `string` | For a member of an instance: the instance's name in the pool. |
-| `poolPath?` | `{ key: string; dims: number[] }[]` | For a member of an instance: the way to it in the pool, from the outermost instance (`ls`, `p`, `x` for `ls[1].p.x`), each step with its own array sizes. Inside an array of instances `member` has a `[]` for each instance index (`cs[].v`), and `dims` starts with the instances' sizes. |
-| `signal?` | `'presence' \| 'value' \| 'curval'` | For a valued signal: which of its three members this is. |
+| `name` | `string` | Chart name (`count`, `home.count`). |
+| `member` | `string` | Struct member (`d-><member>`). |
+| `ctype` | `string` | C element type (`char`, `int`, `double`, `char*` or host type). |
+| `type` | `'bool' \| 'int' \| 'float' \| 'string' \| 'host'` | Chart value type. |
+| `dims` | `number[]` | Array dimensions (empty for scalar). |
+| `input` | `boolean` | Input flag. |
+| `output` | `boolean` | Output flag. |
+| `pool?` | `string` | KIELER pool name. |
+| `poolObject?` | `string` | Enclosing instance pool name. |
+| `poolPath?` | `{ key: string; dims: number[] }[]` | Pool path from outermost instance with per-step array sizes (`cs[].v` uses `[]` placeholders). |
+| `signal?` | `'presence' \| 'value' \| 'curval'` | Valued signal sub-member role. |
 
 ## The model
 
-`program` is the parsed file as plain data. A `Program` holds charts; a chart is a `State`; a state holds
-`regions` and `transitions`; a region holds `states`. Every node has a `kind` that names its type and a
-`span` in the source, and states, regions, transitions and variables have an `id`
-([Element ids](/packages/engine/#element-ids)). The types are also at `@sccharts-lab/engine/types`.
+`Program` is plain AST data: charts are `State` nodes containing `regions` and `transitions`; every node has
+`kind` and `span`, and named elements carry [element ids](/packages/engine/#element-ids). Types are also at
+`@sccharts-lab/engine/types`.
 
 ### `Program`
 
 | Property | Type | Description |
 | --- | --- | --- |
 | `kind` | `'program'` | |
-| `imports` | `string[]` | The `import "file"` strings, in order. |
-| `importSpans?` | `Span[]` | Where each import's name is. |
-| `pragmas` | `Pragma[]` | The file's `#` pragmas. |
-| `charts` | `State[]` | Every `scchart` in the file, in order. |
-| `comments?` | `{ kind: 'line' \| 'block'; text: string; span: Span }[]` | The file's ordinary comments. |
+| `imports` | `string[]` | `import "..."` strings in order. |
+| `importSpans?` | `Span[]` | Spans of each import string. |
+| `pragmas` | `Pragma[]` | File `#` pragmas. |
+| `charts` | `State[]` | All `scchart` roots in order. |
+| `comments?` | `{ kind: 'line' \| 'block'; text: string; span: Span }[]` | Ordinary comments. |
 
 ### `State`
 
-A chart, a state or a superstate. Its most used members:
+Chart, simple state or superstate. Key members:
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | Its id. |
-| `name` | `string` | Its name. |
-| `label?` | `string` | Its display label: `state A "Waiting for A"`. |
-| `isRoot` | `boolean` | It is a chart. |
-| `initial` | `boolean` | It is an initial state. |
-| `final` | `boolean` | It is a final state. |
-| `connector` | `boolean` | It is a connector state. |
-| `declarations` | `Declaration[]` | The variables and signals it declares. |
-| `actions` | `LocalAction[]` | Its entry, during, exit and suspend actions. |
-| `regions` | `Region[]` | Its regions. Empty for a simple state. States written directly inside a superstate form one region. |
-| `transitions` | `Transition[]` | Its outgoing transitions, in priority order. |
-| `reference?` | `ScopeCall` | `state S is Other(...)`: the chart it is an instance of. |
-| `genericParameterDeclarations?` | `GenericParameterDeclaration[]` | A chart's generic parameters: `scchart C<N is int, T is primitive>`. |
-| `doc?` | `string` | Its `/** ... */` comment. |
-| `nameSpan` | `Span` | Where its name is, for renaming and go-to-definition. |
+| `id` | `string` | Element id. |
+| `name` | `string` | State name. |
+| `label?` | `string` | Display label (`state A "Waiting"`). |
+| `isRoot` | `boolean` | True for a top-level chart. |
+| `initial` | `boolean` | Initial state. |
+| `final` | `boolean` | Final state. |
+| `connector` | `boolean` | Connector state. |
+| `declarations` | `Declaration[]` | Local variables and signals. |
+| `actions` | `LocalAction[]` | Entry, during, exit and suspend actions. |
+| `regions` | `Region[]` | Child regions (empty for simple states; direct child states form one implicit region). |
+| `transitions` | `Transition[]` | Outgoing transitions in priority order. |
+| `reference?` | `ScopeCall` | Referenced chart call (`state S is Other(...)`). |
+| `genericParameterDeclarations?` | `GenericParameterDeclaration[]` | Chart generic parameters. |
+| `doc?` | `string` | `/** ... */` doc comment. |
+| `nameSpan` | `Span` | Span of `name`. |
 
 ### `Region`
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | Its id. |
-| `name?` | `string` | Its name, when it has one. |
-| `regionType` | `'controlflow' \| 'dataflow'` | States and transitions, or dataflow equations. |
-| `implicit` | `boolean` | The states were written without a `region` keyword. |
-| `declarations` | `Declaration[]` | The variables it declares. |
-| `states` | `State[]` | Its states. |
-| `equations` | `Equation[]` | A dataflow region's equations. |
+| `id` | `string` | Element id. |
+| `name?` | `string` | Optional region name. |
+| `regionType` | `'controlflow' \| 'dataflow'` | Controlflow or dataflow region. |
+| `implicit` | `boolean` | Omitted `region` keyword. |
+| `declarations` | `Declaration[]` | Region-local declarations. |
+| `states` | `State[]` | Child states. |
+| `equations` | `Equation[]` | Dataflow equations. |
 | `forLoop?` | `{ variable: string; from: Expression; to?: Expression; span: Span }` | `region R for i : 0 to 3`. |
 
 ### `Transition`
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | Its id. |
-| `source` | `string` | The id of its source state. |
-| `targetName` | `string` | The target's name as written. |
-| `target?` | `string` | The id of the target state, when the name resolves. |
-| `priority` | `number` | Its priority, from 1, in the order written. |
-| `delay?` | `DelayType` | `'immediate'` or `'delayed'` as written. Left out: delayed. |
-| `preemption` | `PreemptionType` | `go to` is `'weak'`, `abort to` is `'strong'`, `join to` is `'termination'`. |
-| `triggerDelay?` | `number` | A count delay: `if 3 A`. |
-| `trigger?` | `Expression` | Its trigger. |
-| `effects` | `Effect[]` | Its effects. |
-| `history?` | `'reset' \| 'shallow' \| 'deep'` | A history transition. |
-| `label?` | `string` | Its display label. |
+| `id` | `string` | Element id. |
+| `source` | `string` | Source state id. |
+| `targetName` | `string` | Written target name. |
+| `target?` | `string` | Resolved target state id. |
+| `priority` | `number` | 1-based priority. |
+| `delay?` | `DelayType` | `'immediate'` or `'delayed'` (default delayed). |
+| `preemption` | `PreemptionType` | `go to` (`'weak'`), `abort to` (`'strong'`), `join to` (`'termination'`). |
+| `triggerDelay?` | `number` | Count delay (`if 3 A`). |
+| `trigger?` | `Expression` | Guard expression. |
+| `effects` | `Effect[]` | Effect list. |
+| `history?` | `'reset' \| 'shallow' \| 'deep'` | History kind. |
+| `label?` | `string` | Display label. |
 
 ### `GenericParameterDeclaration`
 
-A generic parameter of a chart: `scchart C<N is int, T is primitive, W is Worker, V is ref Worker, X>`. `N` is a
-value parameter (a name the chart uses like a variable), `T` a primitive type parameter (`primitive T x`), `W`
-and `X` are chart type parameters (`state S is W(...)`, `ref W w`), and `V` is an instance parameter
-(`V.method()`).
+Generic parameter in `scchart C<N is int, T is primitive, W is Worker, V is ref Worker, X>` (value,
+primitive type, chart type or instance parameter).
 
 | Property | Type | Description |
 | --- | --- | --- |
 | `kind` | `'genericParameter'` | |
-| `valuedObject` | `ValuedObject` | The parameter as a declared name: references to it inside the chart resolve to its id. |
-| `valueType?` | `ValueType \| 'primitive'` | `is int`, `is bool` and so on (a value parameter), or `is primitive` (a primitive type parameter). |
-| `typeName?` | `string` | `is Chart` or `is ref Chart`: the chart's name. |
-| `typeSpan?` | `Span` | Where that name is. |
-| `reference?` | `boolean` | `is ref Chart`: the argument is an instance (`ref Chart x`), not a chart. |
-| `annotations` | `Annotation[]` | Its annotations. |
+| `valuedObject` | `ValuedObject` | Parameter declaration whose id inner references resolve to. |
+| `valueType?` | `ValueType \| 'primitive'` | Value type (`is int`) or `'primitive'`. |
+| `typeName?` | `string` | Chart name in `is Chart` / `is ref Chart`. |
+| `typeSpan?` | `Span` | Span of `typeName`. |
+| `reference?` | `boolean` | True for instance parameter (`is ref Chart`). |
+| `annotations` | `Annotation[]` | Parameter annotations. |
 
 ### `GenericArgument`
 
-A generic argument: `<4>`, `<int>`, `<Worker>`, `<Box<4>>`, `<x>`, `<a[1]>`. A `ScopeCall` (`is C<4>`,
-`extends C<4>`), a `ref` declaration (`ref C<4> g`) and its variables (`ref C g<4>`) have them in
-`genericArguments`, one per entry of `genericParameters` (the same arguments as written).
+Generic argument (e.g. `<4>`, `<int>`, `<Box<4>>`) in `ScopeCall` and `ref` declarations' `genericArguments`.
 
 | Property | Type | Description |
 | --- | --- | --- |
 | `kind` | `'genericArgument'` | |
-| `text` | `string` | The argument as written. |
-| `valueType?` | `ValueType` | A value type: `<int>`. |
-| `expression?` | `Expression` | A literal, or a reference to a variable or to a generic parameter of the chart around it. |
-| `typeName?` | `string` | A chart by name (`Worker`, `Box<4>`). A bare name is parsed as both a type and a reference, and name resolution keeps the one it is. |
-| `typeArguments?` | `GenericArgument[]` | The chart's own generic arguments: the `<4>` of `Box<4>`. |
+| `text` | `string` | Source text. |
+| `valueType?` | `ValueType` | Primitive type argument. |
+| `expression?` | `Expression` | Literal, variable or enclosing generic parameter reference. |
+| `typeName?` | `string` | Chart name (bare names parse as both type and expression until resolution). |
+| `typeArguments?` | `GenericArgument[]` | Nested generic arguments (e.g. `<4>` in `Box<4>`). |
 
 ### Other node types
 
-| Type | What it is |
+| Type | Description |
 | --- | --- |
-| `NodeBase` | What every node has: `span`. |
-| `Declaration` | A declaration line: its `type`, whether it is `input`, `output`, `signal` or `const`, and its `valuedObjects`. |
-| `ValuedObject` | One declared name, with its array sizes, initial value and combine operator. |
+| `NodeBase` | Base node containing `span`. |
+| `Declaration` | Variable/signal declaration line (`type`, modifiers, `valuedObjects`). |
+| `ValuedObject` | Declared identifier with array dims, initial value and combine operator. |
 | `ValueType` | `'pure' \| 'bool' \| 'int' \| 'float' \| 'string' \| 'clock' \| 'clock-time' \| 'host'`. |
-| `LocalAction`, `LocalActionKind` | An action of a state: `'entry'`, `'during'`, `'exit'`, `'suspend'`, `'period'` or `'ode'`. |
+| `LocalAction`, `LocalActionKind` | State action (`'entry'`, `'during'`, `'exit'`, `'suspend'`, `'period'`, `'ode'`). |
 | `DelayType` | `'delayed' \| 'immediate' \| 'auto' \| 'undefined'`. |
 | `PreemptionType` | `'weak' \| 'strong' \| 'termination'`. |
-| `Expression` | A union by `kind`: literals (`'bool'`, `'int'`, `'float'`, `'string'`), a `Reference`, an operation (`'op'`, with `op` and `args`), a `'call'`, and rarer forms. |
-| `OperatorType` | The operators of an `'op'` expression: `'&&'`, `'+'`, `'pre'`, `'?:'` and the rest. |
-| `Reference` | A name in an expression, with its `indices`, a member access in `sub`, and the id it resolves to in `decl`. |
-| `Effect` | A union by `kind`: `'assign'`, `'postfix'` (`x++`), `'emit'`, `'call'`, `'print'`, `'randomize'`, `'hostcode'`, `'code'`. |
-| `AssignOperator` | `'='`, `'+='`, `'min='` and the other assignment operators. |
-| `ScheduleRef` | A written schedule clause (`schedule s 1` after an effect, a trigger, a state or a region): the schedule in `ref` and the `priority`. |
-| `CombineOperator` | A valued signal's combine operator: `'+'`, `'*'`, `'max'`, `'min'`, `'\|'`, `'&'`, `'none'`, `'host'`. |
-| `Equation` | An equation of a dataflow region. |
-| `ScopeCall`, `ScopeParameter` | A reference to another chart (`is Other(a, b to c)`) and one of its bindings. |
-| `ParamAccess` | How an argument is passed: `'&'` by reference, `'!&'` as a pure output. |
-| `SclStatement` | A statement of a code block (`do { ... }`) or a method body. |
-| `Annotation`, `Pragma` | An `@annotation` on an element, and a `#pragma` of the file. |
-| `ModelIndex`, `VOEntry` | The resolved model in `CompileResult.index`: maps from ids to states, regions and declarations, parent links, and resolved targets. |
+| `Expression` | Discriminated union by `kind` (literals, `Reference`, `'op'`, `'call'`, etc.). |
+| `OperatorType` | Operators of `'op'` expressions (`'&&'`, `'+'`, `'pre'`, `'?:'`, etc.). |
+| `Reference` | Identifier reference with `indices`, member `sub` and resolved `decl` id. |
+| `Effect` | Discriminated union by `kind` (`'assign'`, `'postfix'`, `'emit'`, `'call'`, `'print'`, `'randomize'`, `'hostcode'`, `'code'`). |
+| `AssignOperator` | Assignment operators (`'='`, `'+='`, `'min='`, etc.). |
+| `ScheduleRef` | Schedule clause (`schedule s 1`) with `ref` and `priority`. |
+| `CombineOperator` | Valued signal combiner (`'+'`, `'*'`, `'max'`, `'min'`, `'\|'`, `'&'`, `'none'`, `'host'`). |
+| `Equation` | Dataflow equation. |
+| `ScopeCall`, `ScopeParameter` | Chart reference (`is Other(a, b to c)`) and parameter binding. |
+| `ParamAccess` | Passing mode (`'&'` reference, `'!&'` pure output). |
+| `SclStatement` | Statement inside `do { ... }` or method body. |
+| `Annotation`, `Pragma` | `@annotation` and file `#pragma`. |
+| `ModelIndex`, `VOEntry` | Resolved id maps, parent links and targets in `CompileResult.index`. |
 
 ### `referenceName()`
 
@@ -569,12 +552,12 @@ A generic argument: `<4>`, `<int>`, `<Worker>`, `<Box<4>>`, `<x>`, `<a[1]>`. A `
 function referenceName(r: Reference): string
 ```
 
-`a.b.c` for a chain of member accesses.
+Formats a member chain as `a.b.c`.
 
 ## Formatting
 
-Functions that print parts of the model the way KIELER's diagrams label them. From
-`@sccharts-lab/engine/format`, except the first two, which the main entry point has too.
+KIELER-style label formatters from `@sccharts-lab/engine/format` (the first two are also on the main entry
+point).
 
 ### `formatExpressionParenthesised()`
 
@@ -582,8 +565,7 @@ Functions that print parts of the model the way KIELER's diagrams label them. Fr
 function formatExpressionParenthesised(e: Expression, options?: ParenthesiseOptions): string
 ```
 
-The expression with every nested operation in parentheses, so the grouping KIELER's parser chose is
-visible: `a + b * c` gives `a + (b * c)`.
+Fully parenthesises nested operations to show parser grouping (`a + (b * c)`).
 
 ### `formatEffectParenthesised()`
 
@@ -591,47 +573,45 @@ visible: `a + b * c` gives `a + (b * c)`.
 function formatEffectParenthesised(effect: Effect, options?: ParenthesiseOptions): string
 ```
 
-The same for an effect: `x = a + (b * c)`.
+Fully parenthesises an effect (`x = a + (b * c)`).
 
 ### `ParenthesiseOptions`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `nary?` | `'flat' \| 'left'` | KIELER keeps `a - b - c` as one operation with three operands. `'flat'` (the default) prints it so; `'left'` nests it as the C code evaluates it, `(a - b) - c`. |
+| `nary?` | `'flat' \| 'left'` | `'flat'` (default) keeps n-ary `a - b - c`; `'left'` nests as `(a - b) - c`. |
 
 ### The other formatters
 
-Each takes a node and, optionally, a `FormatContext` (from `createFormatContext(program)`), which lets
-it apply the file's symbol pragmas and look up declarations.
+Each optionally accepts a `FormatContext` (from `createFormatContext(program)`) for symbol pragmas and
+declaration lookups.
 
-| Function | Gives |
+| Function | Returns |
 | --- | --- |
-| `formatExpression()` | An expression as the diagram shows it, with parentheses only where precedence needs them. |
-| `formatExpressionPlain()` | KIELER's plain form, with every operation in parentheses. |
-| `formatEffect()`, `formatEffects()` | An effect, or several joined with `; `. |
-| `formatTrigger()` | A trigger with its count delay: `3 A`. |
-| `formatTransition()` | Trigger and effects on one line: `3 A / x = 1; S`. |
-| `transitionLabel()`, `transitionLabelLines()` | The label KIELER draws on a transition, on one line or as its lines, with the priority when the state has several transitions. Options: `TransitionLabelOptions`. |
-| `formatDeclaration()`, `declarationLines()` | A declaration on one line (`output int F = 0`), or the lines of a class or struct (`DeclarationLine`). |
-| `formatValuedObject()` | A declared name with its array sizes: `arr[3]`. |
-| `formatAction()` | An action on one line: `immediate during A / c++`. |
-| `formatEquation()` | A dataflow equation: `O = A && !pre(A)`. |
-| `formatScl()` | A code block as KIELER prints it. |
-| `formatFloat()` | A float as KIELER prints it: `1.0`, `1.0E7`. |
-| `displayName()`, `stateDisplayName()` | A name as shown: with symbol pragmas applied, and a state's label in place of its name. |
-| `isImplicitlyImmediate()` | Whether KIELER draws a transition dashed. |
-| `forRegionRange()` | The first and last counter value of a for-region. |
-| `createFormatContext()` | A `FormatContext` for a program. Its symbol table is a `SymbolTable`. |
+| `formatExpression()` | Minimal-parenthesis diagram expression. |
+| `formatExpressionPlain()` | KIELER plain form (all operations parenthesised). |
+| `formatEffect()`, `formatEffects()` | Single effect, or `; `-joined list. |
+| `formatTrigger()` | Trigger with optional count delay (`3 A`). |
+| `formatTransition()` | Single-line `trigger / effects`. |
+| `transitionLabel()`, `transitionLabelLines()` | Full KIELER transition label with priority (`TransitionLabelOptions`). |
+| `formatDeclaration()`, `declarationLines()` | Single-line declaration or multi-line class/struct (`DeclarationLine`). |
+| `formatValuedObject()` | Name with array sizes (`arr[3]`). |
+| `formatAction()` | Single-line local action. |
+| `formatEquation()` | Dataflow equation (`O = A && !pre(A)`). |
+| `formatScl()` | Formatted SCL code block. |
+| `formatFloat()` | KIELER float string (`1.0`, `1.0E7`). |
+| `displayName()`, `stateDisplayName()` | Name with symbol pragmas / state display label applied. |
+| `isImplicitlyImmediate()` | True if KIELER draws the transition dashed. |
+| `forRegionRange()` | Start and end counter values of a for-region. |
+| `createFormatContext()` | Builds a `FormatContext` (with `SymbolTable`). |
 
-The diagram package builds its labels from runs of text in one format, a `TextSegment` with a
-`TextFormat`: `declarationSegments()`, `declarationComponents()`, `actionSegments()`,
-`actionComponents()`, `stateTitleSegments()`, `regionLabelSegments()`, `mergeComponents()` and
-`segmentsText()`.
+Styled text runs (`TextSegment`, `TextFormat`) used by the diagram package: `declarationSegments()`,
+`declarationComponents()`, `actionSegments()`, `actionComponents()`, `stateTitleSegments()`,
+`regionLabelSegments()`, `mergeComponents()`, `segmentsText()`.
 
 ## Lexer
 
-From `@sccharts-lab/engine/lexer`: the tokens of a text, without the parser. It is all a syntax
-highlighter needs.
+From `@sccharts-lab/engine/lexer`: tokeniser without the parser, suitable for syntax highlighters.
 
 ### `lex()`
 
@@ -639,24 +619,24 @@ highlighter needs.
 function lex(text: string, lines?: LineMap): LexResult
 ```
 
-Splits a text into tokens. Leave `lines` out.
+Tokenises SCTX source (omit `lines`).
 
 ### `LexResult`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `tokens` | `Token[]` | The tokens, ending with one of kind `'EOF'`. |
-| `comments` | `Comment[]` | The comments, which are not tokens. |
-| `diagnostics` | `Diagnostic[]` | Characters that are not SCTX. |
+| `tokens` | `Token[]` | Tokens ending with `'EOF'`. |
+| `comments` | `Comment[]` | Comments (excluded from `tokens`). |
+| `diagnostics` | `Diagnostic[]` | Unrecognised characters. |
 
 ### `Token`
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `kind` | `TokenKind` | What it is. |
-| `start` | `number` | Offset of its first character. |
-| `end` | `number` | Offset after its last character. |
-| `text` | `string` | Its text. |
+| `kind` | `TokenKind` | Token kind. |
+| `start` | `number` | Start offset. |
+| `end` | `number` | Exclusive end offset. |
+| `text` | `string` | Token text. |
 
 ### `TokenKind`
 
@@ -668,7 +648,7 @@ type TokenKind =
     | string
 ```
 
-A keyword or a punctuation mark has its own text as its kind: `'state'`, `'{'`, `'->'`.
+Keywords and punctuation use their literal text as `kind` (`'state'`, `'{'`, `'->'`).
 
 ### `KEYWORDS`
 
@@ -676,16 +656,16 @@ A keyword or a punctuation mark has its own text as its kind: `'state'`, `'{'`, 
 const KEYWORDS: ReadonlySet<string>
 ```
 
-Every keyword and punctuation mark of SCTX. A token is one of them when `KEYWORDS.has(token.kind)`.
+All SCTX keywords and punctuation marks (`KEYWORDS.has(token.kind)`).
 
 ### `Comment`
 
 | Property | Type | Description |
 | --- | --- | --- |
 | `kind` | `'line' \| 'block'` | `// ...` or `/* ... */`. |
-| `start` | `number` | Offset of its first character. |
-| `end` | `number` | Offset after its last character. |
-| `text` | `string` | Its text. |
+| `start` | `number` | Start offset. |
+| `end` | `number` | Exclusive end offset. |
+| `text` | `string` | Comment text. |
 
 ### `describeToken()`
 
@@ -693,4 +673,4 @@ Every keyword and punctuation mark of SCTX. A token is one of them when `KEYWORD
 function describeToken(t: Token): string
 ```
 
-A token named for a message: `'state'`, `the name 'foo'`, `the end of the file`.
+Human-readable token label for diagnostics (`'state'`, `the name 'foo'`, `the end of the file`).
